@@ -1,0 +1,47 @@
+services:
+  mitmproxy:
+    build:
+      context: ../mitm
+    image: netscope/mitmproxy:12.2.1
+    container_name: netscope-mitmproxy
+    network_mode: host
+    restart: unless-stopped
+    read_only: true
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    tmpfs:
+      - /tmp:size=64m,noexec,nosuid,nodev
+    volumes:
+      - netscope-ca:/home/mitmproxy/.mitmproxy
+      - netscope-flows:/data/flows
+      - netscope-logs:/data/logs
+    command:
+      - --mode
+      - transparent
+      - --listen-host
+      - 0.0.0.0
+      - --listen-port
+      - "8080"
+      - --set
+      - confdir=/home/mitmproxy/.mitmproxy
+      - --set
+      - save_stream_file=/data/flows/flows.mitm
+      - --set
+      - showhost=true
+      - --set
+      - termlog_verbosity=info
+    logging:
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: "3"
+
+volumes:
+  netscope-ca:
+    name: netscope-ca
+  netscope-flows:
+    name: netscope-flows
+  netscope-logs:
+    name: netscope-logs

@@ -1,0 +1,37 @@
+#!/bin/sh /etc/rc.common
+
+START=95
+STOP=10
+USE_PROCD=1
+
+PROG=/usr/sbin/netscope-agent
+
+start_service() {
+  config_load netscope-agent
+  local listen lan_interface lan_prefixes router_ips proxy_address proxy_port hook_priority
+  config_get listen main listen '127.0.0.1:9080'
+  config_get lan_interface main lan_interface 'br-lan'
+  config_get lan_prefixes main lan_prefixes '192.168.100.0/24'
+  config_get router_ips main router_ips '192.168.100.1'
+  config_get proxy_address main proxy_address '127.0.0.1:8080'
+  config_get proxy_port main proxy_port '8080'
+  config_get hook_priority main hook_priority '-101'
+
+  procd_open_instance
+  procd_set_param command "$PROG"
+  procd_set_param env NETSCOPE_LISTEN="$listen" NETSCOPE_LAN_INTERFACE="$lan_interface" NETSCOPE_LAN_PREFIXES="$lan_prefixes" NETSCOPE_ROUTER_IPS="$router_ips" NETSCOPE_PROXY_ADDRESS="$proxy_address" NETSCOPE_PROXY_PORT="$proxy_port" NETSCOPE_HOOK_PRIORITY="$hook_priority"
+  procd_set_param respawn 3600 5 5
+  procd_set_param stdout 1
+  procd_set_param stderr 1
+  procd_set_param limits nofile=8192
+  procd_set_param term_timeout 10
+  procd_close_instance
+}
+
+reload_service() {
+  procd_send_signal netscope-agent '*' HUP
+}
+
+service_triggers() {
+  procd_add_reload_trigger 'netscope-agent'
+}

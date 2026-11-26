@@ -1,0 +1,8 @@
+config agent 'main'
+  option listen '127.0.0.1:9080'
+  option lan_interface 'br-lan'
+  option lan_prefixes '192.168.100.0/24'
+  option router_ips '192.168.100.1'
+  option proxy_address '127.0.0.1:8080'
+  option proxy_port '8080'
+  option hook_priority '-101'

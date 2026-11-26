@@ -3,3 +3,4 @@ frontend/dist/
 frontend/.vite/
 *.log
 *.local
+host-agent/bin/

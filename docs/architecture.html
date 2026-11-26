@@ -1,0 +1,209 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="color-scheme" content="light dark" />
+  <title>NetScope · LAN Capture 总体架构</title>
+  <style>
+    :root {
+      --bg: #f4f6f8;
+      --surface: #ffffff;
+      --surface-soft: #f8fafc;
+      --text: #172033;
+      --muted: #64748b;
+      --line: #d9e0e8;
+      --blue: #2563eb;
+      --blue-soft: #eaf2ff;
+      --green: #14804a;
+      --green-soft: #e9f8f0;
+      --amber: #b45309;
+      --amber-soft: #fff7e6;
+      --violet: #7c3aed;
+      --violet-soft: #f3edff;
+      --shadow: 0 14px 36px rgba(15, 23, 42, .08);
+    }
+
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+    body {
+      margin: 0;
+      background:
+        radial-gradient(circle at 10% 0%, rgba(37, 99, 235, .08), transparent 28rem),
+        var(--bg);
+      color: var(--text);
+      font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont,
+        "Segoe UI", "Microsoft YaHei", sans-serif;
+      line-height: 1.55;
+    }
+
+    .page { width: min(1180px, calc(100% - 32px)); margin: 0 auto; padding: 48px 0 64px; }
+    .hero { display: flex; justify-content: space-between; gap: 32px; align-items: end; margin-bottom: 28px; }
+    .eyebrow { margin: 0 0 8px; color: var(--blue); font-size: 12px; font-weight: 800; letter-spacing: .14em; text-transform: uppercase; }
+    h1 { margin: 0; font-size: clamp(28px, 5vw, 46px); letter-spacing: -.04em; line-height: 1.12; }
+    .subtitle { max-width: 680px; margin: 13px 0 0; color: var(--muted); font-size: 15px; }
+    .hero-meta { flex: 0 0 auto; display: flex; gap: 8px; flex-wrap: wrap; justify-content: flex-end; }
+    .pill { display: inline-flex; align-items: center; gap: 7px; min-height: 28px; padding: 0 10px; border: 1px solid var(--line); border-radius: 999px; background: var(--surface); color: var(--muted); font-size: 11px; font-weight: 700; }
+    .pill::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: var(--green); box-shadow: 0 0 0 3px rgba(20, 128, 74, .12); }
+
+    .architecture { border: 1px solid var(--line); border-radius: 16px; background: rgba(255,255,255,.68); box-shadow: var(--shadow); overflow: hidden; }
+    .layer { padding: 22px; }
+    .layer + .layer { border-top: 1px solid var(--line); }
+    .layer-web { background: linear-gradient(135deg, var(--blue-soft), #f6f9ff 65%); }
+    .layer-mitm { background: linear-gradient(135deg, var(--green-soft), #f5fcf8 65%); }
+    .layer-host { background: linear-gradient(135deg, var(--amber-soft), #fffdfa 68%); }
+
+    .layer-head { display: flex; justify-content: space-between; gap: 16px; align-items: center; margin-bottom: 15px; }
+    .layer-title { display: flex; align-items: center; gap: 11px; }
+    .layer-index { display: grid; place-items: center; width: 29px; height: 29px; border-radius: 8px; background: var(--surface); border: 1px solid rgba(15,23,42,.1); font-size: 12px; font-weight: 900; }
+    .layer h2 { margin: 0; font-size: 17px; letter-spacing: -.01em; }
+    .runtime { padding: 4px 9px; border-radius: 999px; font-size: 10px; font-weight: 800; letter-spacing: .04em; text-transform: uppercase; }
+    .runtime-docker { color: #0754bc; background: #dceaff; }
+    .runtime-host { color: #8a4303; background: #ffebc7; }
+
+    .cards { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
+    .card { min-height: 118px; padding: 15px; background: rgba(255,255,255,.86); border: 1px solid rgba(15,23,42,.08); border-radius: 11px; }
+    .card-top { display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; }
+    .icon { width: 34px; height: 34px; display: grid; place-items: center; border-radius: 8px; background: var(--surface-soft); color: var(--blue); }
+    .layer-mitm .icon { color: var(--green); }
+    .layer-host .icon { color: var(--amber); }
+    .icon svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+    .card h3 { margin: 12px 0 3px; font-size: 14px; }
+    .card p { margin: 0; color: var(--muted); font-size: 11px; }
+    .status { font-size: 9px; font-weight: 800; padding: 3px 6px; border-radius: 5px; color: var(--green); background: rgba(20,128,74,.1); }
+    .status-planned { color: var(--violet); background: var(--violet-soft); }
+    .status-poc { color: var(--amber); background: var(--amber-soft); }
+
+    .host-grid { display: grid; grid-template-columns: 1.35fr 1fr; gap: 10px; }
+    .host-list, .route-card { padding: 17px; border: 1px solid rgba(15,23,42,.08); border-radius: 11px; background: rgba(255,255,255,.84); }
+    .host-list { display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); gap: 9px; }
+    .host-item { display: flex; gap: 10px; align-items: flex-start; padding: 10px; border-radius: 8px; background: var(--surface-soft); }
+    .host-item strong, .host-item span { display: block; }
+    .host-item strong { font-size: 12px; }
+    .host-item span { margin-top: 2px; color: var(--muted); font-size: 10px; }
+    .dot { width: 8px; height: 8px; flex: 0 0 auto; margin-top: 5px; border-radius: 50%; background: var(--amber); box-shadow: 0 0 0 4px rgba(180,83,9,.1); }
+
+    .connector { height: 70px; position: relative; display: grid; place-items: center; background: var(--surface); border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
+    .connector::before { content: ""; position: absolute; top: 0; bottom: 0; left: 50%; width: 1px; background: var(--line); }
+    .connector-label { z-index: 1; padding: 6px 12px; border: 1px solid var(--line); border-radius: 999px; background: var(--surface); color: var(--muted); font: 700 10px ui-monospace, SFMono-Regular, Consolas, monospace; }
+    .arrow-up, .arrow-down { z-index: 1; position: absolute; left: calc(50% - 8px); width: 16px; height: 16px; display: grid; place-items: center; border-radius: 50%; background: var(--surface); color: var(--muted); font-size: 12px; }
+    .arrow-up { top: 4px; } .arrow-down { bottom: 4px; }
+
+    .route-card h3 { margin: 0 0 13px; font-size: 13px; }
+    .route { display: flex; align-items: center; gap: 7px; flex-wrap: wrap; }
+    .route span { padding: 6px 8px; border-radius: 6px; background: var(--amber-soft); color: #7c3a04; font-size: 10px; font-weight: 700; }
+    .route b { color: var(--muted); font-size: 12px; }
+    .route-note { margin: 12px 0 0; padding-top: 11px; border-top: 1px solid var(--line); color: var(--muted); font-size: 10px; }
+
+    .device-path { margin-top: 12px; padding: 18px; text-align: center; border: 1px solid var(--line); border-radius: 11px; background: var(--surface); }
+    .device-path strong { display: block; font-size: 14px; }
+    .device-path span { color: var(--muted); font-size: 10px; }
+
+    .flows { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; margin-top: 20px; }
+    .flow { padding: 16px; border: 1px solid var(--line); border-radius: 11px; background: var(--surface); }
+    .flow-tag { color: var(--blue); font-size: 9px; font-weight: 900; letter-spacing: .08em; text-transform: uppercase; }
+    .flow h3 { margin: 7px 0 5px; font-size: 13px; }
+    .flow p { margin: 0; color: var(--muted); font-size: 10px; }
+    .flow-failure .flow-tag { color: var(--amber); }
+
+    .legend { display: flex; justify-content: space-between; gap: 24px; margin-top: 18px; color: var(--muted); font-size: 10px; }
+    .legend strong { color: var(--text); }
+    code { padding: 2px 5px; border-radius: 4px; background: rgba(100,116,139,.1); font-family: ui-monospace, SFMono-Regular, Consolas, monospace; }
+
+    @media (max-width: 900px) {
+      .cards { grid-template-columns: repeat(2, 1fr); }
+      .host-grid { grid-template-columns: 1fr; }
+      .hero { align-items: flex-start; flex-direction: column; }
+      .hero-meta { justify-content: flex-start; }
+    }
+    @media (max-width: 620px) {
+      .page { width: min(100% - 20px, 1180px); padding-top: 28px; }
+      .layer { padding: 14px; }
+      .cards, .host-list, .flows { grid-template-columns: 1fr; }
+      .layer-head { align-items: flex-start; }
+      .legend { flex-direction: column; gap: 8px; }
+    }
+    @media print {
+      body { background: #fff; } .page { width: 100%; padding: 0; }
+      .architecture { box-shadow: none; } .card, .flow, .host-list, .route-card { break-inside: avoid; }
+    }
+  </style>
+</head>
+<body>
+  <main class="page">
+    <header class="hero">
+      <div>
+        <p class="eyebrow">NetScope / LAN Capture</p>
+        <h1>局域网透明抓包平台总体架构</h1>
+        <p class="subtitle">以 OpenWrt 为网络控制面，以 mitmproxy 为抓包引擎，以 Go API 和 React 提供设备级抓包管理、流量查看与请求调试能力。</p>
+      </div>
+      <div class="hero-meta">
+        <span class="pill">OpenWrt x86_64</span>
+        <span class="pill">Docker Compose</span>
+        <span class="pill">Fail-open</span>
+      </div>
+    </header>
+
+    <section class="architecture" aria-label="NetScope 三层技术架构">
+      <div class="layer layer-web">
+        <div class="layer-head">
+          <div class="layer-title"><span class="layer-index">01</span><h2>Web 管理平台</h2></div>
+          <span class="runtime runtime-docker">Docker</span>
+        </div>
+        <div class="cards">
+          <article class="card"><div class="card-top"><span class="icon"><svg viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/></svg></span><span class="status">已实现原型</span></div><h3>React + TypeScript</h3><p>设备管理、实时会话、Inspector、Composer 与系统界面</p></article>
+          <article class="card"><div class="card-top"><span class="icon"><svg viewBox="0 0 24 24"><path d="M4 7h16M4 17h16"/><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="7" cy="12" r="1"/></svg></span><span class="status status-planned">待开发</span></div><h3>Go API</h3><p>统一业务接口、鉴权、数据转换与服务编排</p></article>
+          <article class="card"><div class="card-top"><span class="icon"><svg viewBox="0 0 24 24"><ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v7c0 1.7 3.6 3 8 3s8-1.3 8-3V5M4 12v7c0 1.7 3.6 3 8 3s8-1.3 8-3v-7"/></svg></span><span class="status status-planned">待开发</span></div><h3>SQLite</h3><p>配置、设备别名、Flow 索引与保留策略</p></article>
+          <article class="card"><div class="card-top"><span class="icon"><svg viewBox="0 0 24 24"><path d="M8 8a6 6 0 0 0 0 8M5 5a10 10 0 0 0 0 14M16 8a6 6 0 0 1 0 8M19 5a10 10 0 0 1 0 14"/><circle cx="12" cy="12" r="2"/></svg></span><span class="status status-planned">契约已定义</span></div><h3>WebSocket</h3><p>实时推送新 Flow、设备状态、抓包状态与系统指标</p></article>
+        </div>
+      </div>
+
+      <div class="connector"><span class="arrow-up">↑</span><span class="connector-label">HTTP API · WebSocket · localhost Agent API</span><span class="arrow-down">↓</span></div>
+
+      <div class="layer layer-mitm">
+        <div class="layer-head">
+          <div class="layer-title"><span class="layer-index">02</span><h2>抓包引擎</h2></div>
+          <span class="runtime runtime-docker">Docker · host network</span>
+        </div>
+        <div class="cards">
+          <article class="card"><div class="card-top"><span class="icon"><svg viewBox="0 0 24 24"><path d="M4 12h4l2-7 4 14 2-7h4"/></svg></span><span class="status status-poc">PoC 基线</span></div><h3>mitmproxy</h3><p>透明 HTTP/HTTPS 代理、TLS 解密与协议解析</p></article>
+          <article class="card"><div class="card-top"><span class="icon"><svg viewBox="0 0 24 24"><path d="m8 9-5 3 5 3M16 9l5 3-5 3M14 4l-4 16"/></svg></span><span class="status status-planned">待开发</span></div><h3>自定义 Addon</h3><p>Flow 标准化、数据采集控制、脱敏与事件输出</p></article>
+          <article class="card"><div class="card-top"><span class="icon"><svg viewBox="0 0 24 24"><path d="M4 5h16v14H4zM8 9h8M8 13h8M8 17h5"/></svg></span><span class="status status-poc">文件 PoC</span></div><h3>Flow 存储</h3><p>原始 mitm Flow 持久化；正式版本由 SQLite 建立索引</p></article>
+          <article class="card"><div class="card-top"><span class="icon"><svg viewBox="0 0 24 24"><path d="M20 7h-7V3M20 7l-8-4a8 8 0 1 0 7 12"/><path d="M12 8v5l3 2"/></svg></span><span class="status status-planned">待开发</span></div><h3>重放引擎</h3><p>从历史 Flow 或自定义请求构造并重放 HTTP 请求</p></article>
+        </div>
+      </div>
+
+      <div class="connector"><span class="arrow-up">↑</span><span class="connector-label">nftables · firewall4 · DHCP / ARP · health</span><span class="arrow-down">↓</span></div>
+
+      <div class="layer layer-host">
+        <div class="layer-head">
+          <div class="layer-title"><span class="layer-index">03</span><h2>OpenWrt 系统控制层</h2></div>
+          <span class="runtime runtime-host">宿主机 · procd</span>
+        </div>
+        <div class="host-grid">
+          <div class="host-list">
+            <div class="host-item"><span class="dot"></span><div><strong>nftables</strong><span>独立 <code>inet netscope</code> 表，设备级透明接管</span></div></div>
+            <div class="host-item"><span class="dot"></span><div><strong>Go Host Agent</strong><span>设备发现、期望状态、网络控制与故障恢复</span></div></div>
+            <div class="host-item"><span class="dot"></span><div><strong>dnsmasq / ARP</strong><span>DHCP 租约提供身份，完整 ARP 邻居确认在线</span></div></div>
+            <div class="host-item"><span class="dot"></span><div><strong>firewall4</strong><span>检查实际规则结构，重载后通知 Agent 恢复</span></div></div>
+          </div>
+          <aside class="route-card">
+            <h3>透明流量路径</h3>
+            <div class="route"><span>LAN 设备</span><b>→</b><span>br-lan</span><b>→</b><span>NetScope nft</span><b>→</b><span>mitmproxy :8080</span></div>
+            <p class="route-note">仅匹配已启用设备的 TCP 80/443；排除路由器自身与局域网目标。未选设备保持原始路由。</p>
+          </aside>
+        </div>
+        <div class="device-path"><strong>局域网设备 → OpenWrt → 互联网</strong><span>只接管被明确启用的设备；代理异常时自动清空捕获集合并恢复直连</span></div>
+      </div>
+    </section>
+
+    <section class="flows" aria-label="关键控制流">
+      <article class="flow"><span class="flow-tag">Control plane</span><h3>设备开启抓包</h3><p>React → Go API → Host Agent → nftables。只有规则已生效且代理就绪，接口才返回 <code>active</code>。</p></article>
+      <article class="flow"><span class="flow-tag">Data plane</span><h3>实时请求采集</h3><p>设备流量 → nftables → mitmproxy → Addon / Flow 存储 → WebSocket → React Inspector。</p></article>
+      <article class="flow flow-failure"><span class="flow-tag">Fail-open</span><h3>代理故障恢复</h3><p>Host Agent 检测代理失败后清空实际捕获集合，保留期望状态；代理恢复后自动重新协调。</p></article>
+    </section>
+
+    <footer class="legend"><span><strong>部署边界：</strong>Web 与抓包引擎由 Docker Compose 管理，Host Agent 由 OpenWrt procd 管理。</span><span><strong>契约源：</strong><code>docs/api/openapi.yaml</code></span></footer>
+  </main>
+</body>
+</html>
