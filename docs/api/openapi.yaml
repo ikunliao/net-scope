@@ -1,0 +1,629 @@
+openapi: 3.1.0
+info:
+  title: NetScope API
+  version: 0.1.0
+  description: |
+    NetScope 前端、Go Backend、Host Agent 与 MITM 适配层共同遵循的唯一 API 契约。
+
+    设备抓包操作采用收敛后响应：开启操作只有在防火墙规则已经生效且代理服务已经就绪时，
+    才以 200 返回 `status: active`。关闭操作只有在规则撤销且流量不再进入代理时，才返回
+    `status: inactive`。无法在超时时间内收敛时返回 503，并附带实际状态。
+  contact:
+    name: NetScope
+servers:
+  - url: /api/v1
+    description: Same-origin API
+tags:
+  - name: Devices
+  - name: Flows
+  - name: Replay
+  - name: Certificates
+  - name: System
+  - name: Realtime
+paths:
+  /devices:
+    get:
+      tags: [Devices]
+      operationId: listDevices
+      summary: 获取局域网设备列表
+      parameters:
+        - $ref: '#/components/parameters/Cursor'
+        - $ref: '#/components/parameters/Limit'
+        - name: online
+          in: query
+          schema: { type: boolean }
+        - name: captureStatus
+          in: query
+          schema: { $ref: '#/components/schemas/CaptureStatus' }
+      responses:
+        '200':
+          description: 设备列表
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/DeviceList' }
+        default: { $ref: '#/components/responses/Error' }
+  /devices/{mac}/capture:
+    parameters:
+      - $ref: '#/components/parameters/DeviceMac'
+    post:
+      tags: [Devices]
+      operationId: enableDeviceCapture
+      summary: 开启指定设备的透明抓包
+      description: |
+        后端等待 Host Agent 的防火墙规则生效，并确认 MITM 代理健康后才返回 200。
+        200 响应必须满足 `enabled=true`、`status=active`、
+        `firewallRuleApplied=true`、`proxyReady=true`。
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/EnableCaptureRequest' }
+      responses:
+        '200':
+          description: 抓包已实际生效
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CaptureState' }
+              examples:
+                active:
+                  value:
+                    mac: AA:BB:CC:11:22:33
+                    ip: 192.168.100.105
+                    enabled: true
+                    status: active
+                    firewallRuleApplied: true
+                    proxyReady: true
+                    policyId: policy-default
+                    updatedAt: '2026-11-26T06:39:22Z'
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '503': { $ref: '#/components/responses/CaptureNotReady' }
+        default: { $ref: '#/components/responses/Error' }
+    delete:
+      tags: [Devices]
+      operationId: disableDeviceCapture
+      summary: 关闭指定设备的透明抓包
+      description: |
+        后端确认防火墙规则已撤销，设备流量不再进入代理后才返回 200。
+        200 响应必须满足 `enabled=false`、`status=inactive`、
+        `firewallRuleApplied=false`。
+      responses:
+        '200':
+          description: 抓包已实际关闭
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CaptureState' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '503': { $ref: '#/components/responses/CaptureNotReady' }
+        default: { $ref: '#/components/responses/Error' }
+  /flows:
+    get:
+      tags: [Flows]
+      operationId: listFlows
+      summary: 获取抓包会话列表
+      parameters:
+        - $ref: '#/components/parameters/Cursor'
+        - $ref: '#/components/parameters/Limit'
+        - name: deviceMac
+          in: query
+          schema: { $ref: '#/components/schemas/MacAddress' }
+        - name: method
+          in: query
+          schema: { $ref: '#/components/schemas/HttpMethod' }
+        - name: statusClass
+          in: query
+          description: HTTP 状态码类别
+          schema: { type: integer, enum: [2, 3, 4, 5] }
+        - name: host
+          in: query
+          schema: { type: string }
+        - name: from
+          in: query
+          schema: { type: string, format: date-time }
+        - name: to
+          in: query
+          schema: { type: string, format: date-time }
+      responses:
+        '200':
+          description: 会话列表
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/FlowList' }
+        default: { $ref: '#/components/responses/Error' }
+  /flows/{id}:
+    parameters:
+      - $ref: '#/components/parameters/FlowId'
+    get:
+      tags: [Flows]
+      operationId: getFlow
+      summary: 获取完整会话详情
+      responses:
+        '200':
+          description: 包含请求和响应 Body 的完整会话
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/FlowDetail' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        default: { $ref: '#/components/responses/Error' }
+    delete:
+      tags: [Flows]
+      operationId: deleteFlow
+      summary: 删除会话
+      responses:
+        '204': { description: 已删除 }
+        '404': { $ref: '#/components/responses/NotFound' }
+        default: { $ref: '#/components/responses/Error' }
+  /flows/{id}/replay:
+    post:
+      tags: [Replay]
+      operationId: replayFlow
+      summary: 基于已有会话重放请求
+      parameters:
+        - $ref: '#/components/parameters/FlowId'
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ReplayOverrides' }
+      responses:
+        '200':
+          description: 重放结果
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ReplayResult' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '422': { $ref: '#/components/responses/ValidationError' }
+        default: { $ref: '#/components/responses/Error' }
+  /replay:
+    post:
+      tags: [Replay]
+      operationId: replayRequest
+      summary: 构造并发送请求
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ReplayRequest' }
+      responses:
+        '200':
+          description: 重放结果
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ReplayResult' }
+        '422': { $ref: '#/components/responses/ValidationError' }
+        default: { $ref: '#/components/responses/Error' }
+  /certificates:
+    get:
+      tags: [Certificates]
+      operationId: listCertificates
+      summary: 获取证书列表
+      responses:
+        '200':
+          description: 证书列表
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: '#/components/schemas/Certificate' }
+        default: { $ref: '#/components/responses/Error' }
+  /certificates/ca:
+    get:
+      tags: [Certificates]
+      operationId: downloadCaCertificate
+      summary: 下载当前 CA 证书
+      responses:
+        '200':
+          description: PEM 或 DER 格式 CA 证书
+          headers:
+            Content-Disposition:
+              schema: { type: string }
+          content:
+            application/x-x509-ca-cert:
+              schema: { type: string, format: binary }
+            application/x-pem-file:
+              schema: { type: string, format: binary }
+        '404': { $ref: '#/components/responses/NotFound' }
+        default: { $ref: '#/components/responses/Error' }
+  /system/stats:
+    get:
+      tags: [System]
+      operationId: getSystemStats
+      summary: 获取系统与服务状态
+      responses:
+        '200':
+          description: 当前系统指标快照
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SystemStats' }
+        default: { $ref: '#/components/responses/Error' }
+  /ws:
+    get:
+      tags: [Realtime]
+      operationId: connectRealtimeEvents
+      summary: 建立实时事件 WebSocket
+      description: |
+        使用 WebSocket Upgrade。服务端发送 `RealtimeEvent` JSON 消息。客户端必须忽略未知事件类型，
+        并使用 `eventId` 去重；断线重连后应重新拉取 REST 快照。
+      x-websocket: true
+      x-websocket-events:
+        server-to-client:
+          $ref: '#/components/schemas/RealtimeEvent'
+      responses:
+        '101': { description: Switching Protocols }
+        '426': { description: Upgrade Required }
+components:
+  parameters:
+    DeviceMac:
+      name: mac
+      in: path
+      required: true
+      schema: { $ref: '#/components/schemas/MacAddress' }
+    FlowId:
+      name: id
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+    Cursor:
+      name: cursor
+      in: query
+      schema: { type: string }
+    Limit:
+      name: limit
+      in: query
+      schema: { type: integer, minimum: 1, maximum: 200, default: 50 }
+  responses:
+    Error:
+      description: 请求失败
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+    NotFound:
+      description: 资源不存在
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+    Conflict:
+      description: 当前状态不允许执行操作
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+    ValidationError:
+      description: 请求参数无效
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+    CaptureNotReady:
+      description: 抓包状态未能在超时时间内收敛
+      content:
+        application/problem+json:
+          schema:
+            allOf:
+              - $ref: '#/components/schemas/Problem'
+              - type: object
+                required: [captureState]
+                properties:
+                  captureState: { $ref: '#/components/schemas/CaptureState' }
+  schemas:
+    MacAddress:
+      type: string
+      pattern: '^[0-9A-F]{2}(:[0-9A-F]{2}){5}$'
+      example: AA:BB:CC:11:22:33
+    IpAddress:
+      type: string
+      format: ip
+      example: 192.168.100.105
+    HttpMethod:
+      type: string
+      enum: [GET, HEAD, POST, PUT, PATCH, DELETE, OPTIONS]
+    HeaderMap:
+      type: object
+      additionalProperties:
+        oneOf:
+          - type: string
+          - type: array
+            items: { type: string }
+    CaptureStatus:
+      type: string
+      enum: [inactive, applying, active, disabling, failed]
+    DeviceType:
+      type: string
+      enum: [phone, tablet, windows, mac, linux, unknown]
+    Device:
+      type: object
+      required: [mac, ip, name, online, type, capture]
+      properties:
+        mac: { $ref: '#/components/schemas/MacAddress' }
+        ip: { $ref: '#/components/schemas/IpAddress' }
+        name: { type: string, minLength: 1, maxLength: 128 }
+        online: { type: boolean }
+        type: { $ref: '#/components/schemas/DeviceType' }
+        vendor: { type: string }
+        lastSeenAt: { type: string, format: date-time }
+        uploadBps: { type: integer, minimum: 0, format: int64 }
+        downloadBps: { type: integer, minimum: 0, format: int64 }
+        capture: { $ref: '#/components/schemas/CaptureState' }
+    DeviceList:
+      type: object
+      required: [items, page]
+      properties:
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/Device' }
+        page: { $ref: '#/components/schemas/CursorPage' }
+    CaptureRule:
+      type: object
+      required: [kind, value, action]
+      properties:
+        kind: { type: string, enum: [host, cidr, port, protocol] }
+        value: { type: string }
+        action: { type: string, enum: [capture, bypass, block] }
+    CapturePolicy:
+      type: object
+      required: [id, deviceMac, enabled, rules]
+      properties:
+        id: { type: string }
+        deviceMac: { $ref: '#/components/schemas/MacAddress' }
+        enabled: { type: boolean }
+        rules:
+          type: array
+          items: { $ref: '#/components/schemas/CaptureRule' }
+        updatedAt: { type: string, format: date-time }
+    EnableCaptureRequest:
+      type: object
+      properties:
+        policyId: { type: string }
+        waitTimeoutMs: { type: integer, minimum: 1000, maximum: 30000, default: 10000 }
+    CaptureState:
+      type: object
+      required: [mac, ip, enabled, status, firewallRuleApplied, proxyReady, updatedAt]
+      allOf:
+        - if:
+            properties:
+              status: { const: active }
+            required: [status]
+          then:
+            properties:
+              enabled: { const: true }
+              firewallRuleApplied: { const: true }
+              proxyReady: { const: true }
+        - if:
+            properties:
+              status: { const: inactive }
+            required: [status]
+          then:
+            properties:
+              enabled: { const: false }
+              firewallRuleApplied: { const: false }
+      properties:
+        mac: { $ref: '#/components/schemas/MacAddress' }
+        ip: { $ref: '#/components/schemas/IpAddress' }
+        enabled:
+          type: boolean
+          description: 用户期望状态，不单独代表抓包已经生效。
+        status: { $ref: '#/components/schemas/CaptureStatus' }
+        firewallRuleApplied:
+          type: boolean
+          description: Host Agent 已验证相应防火墙规则存在并命中正确链。
+        proxyReady:
+          type: boolean
+          description: MITM 代理健康检查通过并可接收该设备流量。
+        policyId: { type: [string, 'null'] }
+        updatedAt: { type: string, format: date-time }
+        error: { type: [string, 'null'] }
+    FlowSummary:
+      type: object
+      required: [id, deviceMac, method, url, host, statusCode, contentType, requestSize, responseSize, durationMs, startedAt]
+      properties:
+        id: { type: string, format: uuid }
+        deviceMac: { $ref: '#/components/schemas/MacAddress' }
+        method: { $ref: '#/components/schemas/HttpMethod' }
+        url: { type: string, format: uri }
+        host: { type: string }
+        statusCode: { type: integer, minimum: 100, maximum: 599 }
+        contentType: { type: string }
+        requestSize: { type: integer, minimum: 0, format: int64 }
+        responseSize: { type: integer, minimum: 0, format: int64 }
+        durationMs: { type: integer, minimum: 0 }
+        startedAt: { type: string, format: date-time }
+        protocol: { type: string, enum: [HTTP/1.0, HTTP/1.1, HTTP/2, HTTP/3] }
+    FlowDetail:
+      allOf:
+        - $ref: '#/components/schemas/FlowSummary'
+        - type: object
+          required: [request, response]
+          properties:
+            request: { $ref: '#/components/schemas/HttpRequest' }
+            response: { $ref: '#/components/schemas/HttpResponse' }
+    FlowList:
+      type: object
+      required: [items, page]
+      properties:
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/FlowSummary' }
+        page: { $ref: '#/components/schemas/CursorPage' }
+    HttpRequest:
+      type: object
+      required: [headers, query]
+      properties:
+        headers: { $ref: '#/components/schemas/HeaderMap' }
+        query:
+          type: object
+          additionalProperties:
+            oneOf:
+              - type: string
+              - type: array
+                items: { type: string }
+        body: { $ref: '#/components/schemas/Body' }
+    HttpResponse:
+      type: object
+      required: [headers, durationMs]
+      properties:
+        headers: { $ref: '#/components/schemas/HeaderMap' }
+        body: { $ref: '#/components/schemas/Body' }
+        durationMs: { type: integer, minimum: 0 }
+    Body:
+      type: object
+      required: [encoding, truncated, size]
+      properties:
+        encoding: { type: string, enum: [utf8, base64, omitted] }
+        value: { type: string }
+        truncated: { type: boolean }
+        size: { type: integer, minimum: 0, format: int64 }
+    ReplayRequest:
+      type: object
+      required: [method, url, headers]
+      properties:
+        method: { $ref: '#/components/schemas/HttpMethod' }
+        url: { type: string, format: uri }
+        protocol: { type: string, enum: [HTTP/1.1, HTTP/2], default: HTTP/2 }
+        headers: { $ref: '#/components/schemas/HeaderMap' }
+        body: { $ref: '#/components/schemas/Body' }
+        timeoutMs: { type: integer, minimum: 100, maximum: 60000, default: 15000 }
+    ReplayOverrides:
+      type: object
+      properties:
+        method: { $ref: '#/components/schemas/HttpMethod' }
+        url: { type: string, format: uri }
+        headers: { $ref: '#/components/schemas/HeaderMap' }
+        body: { $ref: '#/components/schemas/Body' }
+    ReplayResult:
+      type: object
+      required: [replayId, request, response, completedAt]
+      properties:
+        replayId: { type: string, format: uuid }
+        request: { $ref: '#/components/schemas/ReplayRequest' }
+        response:
+          allOf:
+            - $ref: '#/components/schemas/HttpResponse'
+            - type: object
+              required: [statusCode]
+              properties:
+                statusCode: { type: integer, minimum: 100, maximum: 599 }
+        completedAt: { type: string, format: date-time }
+    CertificateStatus:
+      type: string
+      enum: [valid, expiring, expired, revoked]
+    Certificate:
+      type: object
+      required: [id, name, fingerprintSha256, createdAt, validFrom, validUntil, status]
+      properties:
+        id: { type: string }
+        name: { type: string }
+        fingerprintSha256: { type: string, pattern: '^([0-9A-F]{2}:){31}[0-9A-F]{2}$' }
+        serialNumber: { type: string }
+        createdAt: { type: string, format: date-time }
+        validFrom: { type: string, format: date-time }
+        validUntil: { type: string, format: date-time }
+        status: { $ref: '#/components/schemas/CertificateStatus' }
+    ServiceHealth:
+      type: object
+      required: [status]
+      properties:
+        status: { type: string, enum: [healthy, degraded, unavailable] }
+        version: { type: string }
+        message: { type: string }
+    SystemStats:
+      type: object
+      required: [cpuUsagePercent, memory, storage, requestCount, activeCaptureDevices, services, sampledAt]
+      properties:
+        cpuUsagePercent: { type: number, minimum: 0, maximum: 100 }
+        memory: { $ref: '#/components/schemas/ResourceUsage' }
+        storage: { $ref: '#/components/schemas/ResourceUsage' }
+        requestCount: { type: integer, minimum: 0, format: int64 }
+        activeCaptureDevices: { type: integer, minimum: 0 }
+        services:
+          type: object
+          required: [backend, hostAgent, mitm]
+          properties:
+            backend: { $ref: '#/components/schemas/ServiceHealth' }
+            hostAgent: { $ref: '#/components/schemas/ServiceHealth' }
+            mitm: { $ref: '#/components/schemas/ServiceHealth' }
+        sampledAt: { type: string, format: date-time }
+    ResourceUsage:
+      type: object
+      required: [usedBytes, totalBytes, usagePercent]
+      properties:
+        usedBytes: { type: integer, minimum: 0, format: int64 }
+        totalBytes: { type: integer, minimum: 0, format: int64 }
+        usagePercent: { type: number, minimum: 0, maximum: 100 }
+    CursorPage:
+      type: object
+      required: [hasMore]
+      properties:
+        nextCursor: { type: [string, 'null'] }
+        hasMore: { type: boolean }
+    RealtimeEvent:
+      oneOf:
+        - $ref: '#/components/schemas/FlowCreatedEvent'
+        - $ref: '#/components/schemas/DeviceUpdatedEvent'
+        - $ref: '#/components/schemas/CaptureStateChangedEvent'
+        - $ref: '#/components/schemas/SystemStatsEvent'
+      discriminator:
+        propertyName: type
+        mapping:
+          flow.created: '#/components/schemas/FlowCreatedEvent'
+          device.updated: '#/components/schemas/DeviceUpdatedEvent'
+          capture.state_changed: '#/components/schemas/CaptureStateChangedEvent'
+          system.stats: '#/components/schemas/SystemStatsEvent'
+    EventEnvelope:
+      type: object
+      required: [eventId, type, occurredAt]
+      properties:
+        eventId: { type: string, format: uuid }
+        type: { type: string }
+        occurredAt: { type: string, format: date-time }
+    FlowCreatedEvent:
+      allOf:
+        - $ref: '#/components/schemas/EventEnvelope'
+        - type: object
+          required: [payload]
+          properties:
+            type: { const: flow.created }
+            payload: { $ref: '#/components/schemas/FlowSummary' }
+    DeviceUpdatedEvent:
+      allOf:
+        - $ref: '#/components/schemas/EventEnvelope'
+        - type: object
+          required: [payload]
+          properties:
+            type: { const: device.updated }
+            payload: { $ref: '#/components/schemas/Device' }
+    CaptureStateChangedEvent:
+      allOf:
+        - $ref: '#/components/schemas/EventEnvelope'
+        - type: object
+          required: [payload]
+          properties:
+            type: { const: capture.state_changed }
+            payload: { $ref: '#/components/schemas/CaptureState' }
+    SystemStatsEvent:
+      allOf:
+        - $ref: '#/components/schemas/EventEnvelope'
+        - type: object
+          required: [payload]
+          properties:
+            type: { const: system.stats }
+            payload: { $ref: '#/components/schemas/SystemStats' }
+    Problem:
+      type: object
+      required: [type, title, status, requestId]
+      properties:
+        type: { type: string, format: uri-reference }
+        title: { type: string }
+        status: { type: integer, minimum: 400, maximum: 599 }
+        detail: { type: string }
+        instance: { type: string, format: uri-reference }
+        requestId: { type: string }
+        errors:
+          type: array
+          items:
+            type: object
+            required: [field, message]
+            properties:
+              field: { type: string }
+              message: { type: string }

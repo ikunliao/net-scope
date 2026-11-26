@@ -1,0 +1,22 @@
+import type { components, operations } from './generated/api'
+
+export type ApiDevice = components['schemas']['Device']
+export type ApiDeviceList = components['schemas']['DeviceList']
+export type ApiCapturePolicy = components['schemas']['CapturePolicy']
+export type ApiCaptureState = components['schemas']['CaptureState']
+export type ApiFlowSummary = components['schemas']['FlowSummary']
+export type ApiFlowDetail = components['schemas']['FlowDetail']
+export type ApiHttpRequest = components['schemas']['HttpRequest']
+export type ApiHttpResponse = components['schemas']['HttpResponse']
+export type ApiCertificate = components['schemas']['Certificate']
+export type ApiSystemStats = components['schemas']['SystemStats']
+export type ApiReplayRequest = components['schemas']['ReplayRequest']
+export type ApiReplayResult = components['schemas']['ReplayResult']
+export type ApiRealtimeEvent = components['schemas']['RealtimeEvent']
+export type ApiProblem = components['schemas']['Problem']
+
+export type ListDevicesOperation = operations['listDevices']
+export type EnableDeviceCaptureOperation = operations['enableDeviceCapture']
+export type DisableDeviceCaptureOperation = operations['disableDeviceCapture']
+export type ListFlowsOperation = operations['listFlows']
+export type GetFlowOperation = operations['getFlow']
