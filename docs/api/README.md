@@ -21,7 +21,9 @@
 npm run api:generate
 ```
 
-生成文件不可手工编辑。Go Backend 后续应从同一份规范生成 DTO/Handler 接口，领域模型可以独立于传输模型。
+生成文件不可手工编辑。Frontend 类型由该规范生成。Go Backend 当前保留手写边界 DTO，并由 `backend/internal/contract` 的自动化契约测试直接读取同一规范，校验公开路由、JSON 字段、required 声明和未实现接口行为。领域模型可以独立于传输模型。
+
+修改公开 API 后必须运行 Backend 契约测试、`npm run api:generate` 和 `npm run api:check`。
 
 ## WebSocket
 

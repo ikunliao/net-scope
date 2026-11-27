@@ -4,6 +4,44 @@
  */
 
 export interface paths {
+    "/healthz": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 获取 Backend 进程健康状态 */
+        get: operations["getProcessHealth"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/internal/v1/flows": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 接收 mitm Flow 生命周期事件
+         * @description 仅接受回环客户端。按照 `id + phase` 幂等接收 mitm schema v1 事件；
+         *     首次接收返回 202，内容完全相同的重复事件返回 200。
+         */
+        post: operations["ingestFlowEvent"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/devices": {
         parameters: {
             query?: never;
@@ -198,6 +236,97 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        ProcessHealth: {
+            /** @constant */
+            status: "ok";
+            /** @constant */
+            service: "netscope-backend";
+            /** Format: date-time */
+            checkedAt: string;
+        };
+        /** @enum {string} */
+        IngestionPhase: "created" | "updated" | "completed" | "error";
+        IngestionFlowEnvelope: {
+            /** @constant */
+            schema_version: 1;
+            phase: components["schemas"]["IngestionPhase"];
+            /**
+             * Format: uuid
+             * @description RFC 9562 UUIDv7
+             */
+            id: string;
+            connection_id: string;
+            device: components["schemas"]["IngestionDeviceRef"] | null;
+            client_ip: components["schemas"]["IpAddress"];
+            client_port: number;
+            /** @description 连接失败时可以为空字符串 */
+            server_ip: string;
+            server_port: number;
+            request: components["schemas"]["IngestionRequest"];
+            response: components["schemas"]["IngestionResponse"] | null;
+            timing: components["schemas"]["IngestionTiming"];
+            tls: components["schemas"]["IngestionTLS"];
+            is_websocket: boolean;
+            error: string | null;
+        };
+        IngestionDeviceRef: {
+            mac: components["schemas"]["MacAddress"] | null;
+            ip: components["schemas"]["IpAddress"];
+            name: string;
+        };
+        IngestionRequest: {
+            method: string;
+            /** Format: uri */
+            url: string;
+            /** @enum {string} */
+            scheme: "http" | "https";
+            host: string;
+            path: string;
+            http_version: string;
+            headers: components["schemas"]["HeaderMap"];
+            query: components["schemas"]["HeaderMap"];
+            cookies: {
+                [key: string]: string;
+            };
+            body: components["schemas"]["IngestionBody"];
+        };
+        IngestionResponse: {
+            status_code: number;
+            status_message: string;
+            http_version: string;
+            headers: components["schemas"]["HeaderMap"];
+            cookies: {
+                [key: string]: string;
+            };
+            body: components["schemas"]["IngestionBody"];
+        };
+        IngestionBody: {
+            /** Format: int64 */
+            size: number;
+            content_type: string;
+            /** Format: int64 */
+            captured_size: number;
+            truncated: boolean;
+            omitted_for_safety: boolean;
+            /** Format: byte */
+            content_base64?: string;
+        };
+        IngestionTiming: {
+            /** Format: date-time */
+            started_at: string | null;
+            /** Format: date-time */
+            completed_at: string | null;
+            /** Format: int64 */
+            duration_ms: number | null;
+        };
+        IngestionTLS: {
+            enabled: boolean;
+            version: string | null;
+        };
+        IngestionResult: {
+            duplicate: boolean;
+            current_phase: components["schemas"]["IngestionPhase"];
+        };
         /** @example AA:BB:CC:11:22:33 */
         MacAddress: string;
         /**
@@ -271,26 +400,33 @@ export interface components {
         FlowSummary: {
             /** Format: uuid */
             id: string;
-            deviceMac: components["schemas"]["MacAddress"];
+            deviceMac: components["schemas"]["MacAddress"] | null;
+            /** @description 未识别设备时为空字符串 */
+            deviceIp: string;
+            clientIp: components["schemas"]["IpAddress"];
             method: components["schemas"]["HttpMethod"];
             /** Format: uri */
             url: string;
             host: string;
-            statusCode: number;
-            contentType: string;
+            path: string;
+            statusCode: number | null;
+            contentType: string | null;
             /** Format: int64 */
             requestSize: number;
             /** Format: int64 */
-            responseSize: number;
-            durationMs: number;
+            responseSize: number | null;
+            durationMs: number | null;
             /** Format: date-time */
-            startedAt: string;
-            /** @enum {string} */
-            protocol?: "HTTP/1.0" | "HTTP/1.1" | "HTTP/2" | "HTTP/3";
+            startedAt: string | null;
+            /** Format: date-time */
+            completedAt: string | null;
+            protocol: string;
+            phase: components["schemas"]["IngestionPhase"];
+            error: string | null;
         };
         FlowDetail: components["schemas"]["FlowSummary"] & {
             request: components["schemas"]["HttpRequest"];
-            response: components["schemas"]["HttpResponse"];
+            response: components["schemas"]["HttpResponse"] | null;
         };
         FlowList: {
             items: components["schemas"]["FlowSummary"][];
@@ -306,7 +442,7 @@ export interface components {
         HttpResponse: {
             headers: components["schemas"]["HeaderMap"];
             body?: components["schemas"]["Body"];
-            durationMs: number;
+            durationMs?: number | null;
         };
         Body: {
             /** @enum {string} */
@@ -522,6 +658,67 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
+    getProcessHealth: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Backend 进程正常运行 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProcessHealth"];
+                };
+            };
+        };
+    };
+    ingestFlowEvent: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["IngestionFlowEnvelope"];
+            };
+        };
+        responses: {
+            /** @description 重复事件已幂等确认 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["IngestionResult"];
+                };
+            };
+            /** @description 新事件已接受 */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["IngestionResult"];
+                };
+            };
+            400: components["responses"]["ValidationError"];
+            403: components["responses"]["Error"];
+            409: components["responses"]["Conflict"];
+            413: components["responses"]["Error"];
+            415: components["responses"]["Error"];
+            422: components["responses"]["ValidationError"];
+            503: components["responses"]["Error"];
+            default: components["responses"]["Error"];
+        };
+    };
     listDevices: {
         parameters: {
             query?: {

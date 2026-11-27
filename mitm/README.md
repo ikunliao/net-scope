@@ -78,10 +78,13 @@ NETSCOPE_TRANSPORT_RETRIES=1
 ```
 
 ```sh
+cd /mnt/data/projects/net-scope/
 docker compose -f deploy/docker-compose.yml build mitmproxy
 docker compose -f deploy/docker-compose.yml up -d mitmproxy
 docker compose -f deploy/docker-compose.yml logs --tail=100 mitmproxy
 ```
+
+这里的 `/mnt/data/projects/net-scope/` 是服务器宿主机项目目录。`/opt/netscope/netscope/addon/main.py` 是镜像内部的 Addon 路径，两者不需要保持一致。
 
 ## 测试
 

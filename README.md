@@ -5,7 +5,7 @@
 ```text
 netscope/
 ├── frontend/
-├── backend/      # 未来 Go Backend，目前只有说明文件
+├── backend/      # Go Backend：设备、Flow、持久化与实时事件
 ├── host-agent/   # OpenWrt Go Agent
 ├── mitm/         # 当前开发阶段：mitmproxy 采集层
 ├── deploy/
@@ -14,9 +14,9 @@ netscope/
 
 ## 当前阶段
 
-当前只开发 `mitm/`：监听 mitmproxy HTTP 生命周期、生成 Flow ID、关联 Host Agent 设备信息、脱敏并序列化 Flow，通过可配置 transport 发送给未来 Go Backend。mitm 不提供 SQLite、查询 REST API 或业务 WebSocket。
+Go Backend 已实现基础服务、Host Agent Client、Flow Ingestion、SQLite 与 Body 持久化、Flow REST API 和 WebSocket。`docs/api/openapi.yaml` 是唯一 API 契约，Frontend 类型由该规范生成。
 
-Go Backend 尚未实现，因此 Compose 默认设置 `NETSCOPE_TRANSPORT_ENABLED=false`。透明代理和原始 `capture.mitm` 持久化可以独立运行。
+Compose 已包含 Backend 与 mitmproxy，使用 host 网络连接仅监听回环地址的 Host Agent。部署和 Docker 验收步骤见 `deploy/README.md`。
 
 ## 启动前端
 

@@ -4,3 +4,4 @@ frontend/.vite/
 *.log
 *.local
 host-agent/bin/
+backend/data/

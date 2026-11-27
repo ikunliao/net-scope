@@ -1,4 +1,44 @@
 services:
+  backend:
+    build:
+      context: ../backend
+      args:
+        TARGETOS: linux
+        TARGETARCH: amd64
+    image: netscope/backend:0.1.0
+    platform: linux/amd64
+    container_name: netscope-backend
+    network_mode: host
+    restart: unless-stopped
+    user: "10001:10001"
+    read_only: true
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    tmpfs:
+      - /tmp:size=16m,noexec,nosuid,nodev
+    volumes:
+      - netscope-backend-data:/data
+      - netscope-ca:/run/netscope-ca:ro
+    environment:
+      NETSCOPE_SERVER_ADDRESS: 0.0.0.0:9000
+      NETSCOPE_AGENT_BASE_URL: http://127.0.0.1:9080
+      NETSCOPE_DATABASE_PATH: /data/netscope.db
+      NETSCOPE_BODY_PATH: /data/bodies
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:9000/healthz"]
+      interval: 30s
+      timeout: 3s
+      start_period: 10s
+      retries: 3
+    stop_grace_period: 15s
+    logging:
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: "3"
+
   mitmproxy:
     build:
       context: ../mitm
@@ -19,7 +59,8 @@ services:
       - netscope-logs:/data/logs
     environment:
       NETSCOPE_CONFIG_FILE: /opt/netscope/config/config.example.yaml
-      NETSCOPE_TRANSPORT_ENABLED: "false"
+      NETSCOPE_TRANSPORT_ENABLED: "true"
+      NETSCOPE_TRANSPORT_URL: http://127.0.0.1:9000/internal/v1/flows
       NETSCOPE_HOST_AGENT_URL: http://127.0.0.1:9080/devices
     command:
       - --mode
@@ -44,6 +85,8 @@ services:
         max-file: "3"
 
 volumes:
+  netscope-backend-data:
+    name: netscope-backend-data
   netscope-ca:
     name: netscope-ca
   netscope-flows:

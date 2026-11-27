@@ -25,14 +25,14 @@ ss -lntp | grep -E ':(8080|9080) ' || true
 
 ## 2. 启动 mitmproxy
 
-将仓库放到 `/opt/netscope` 后：
+服务器项目位于 `/mnt/data/projects/net-scope/`，从项目根目录启动：
 
 ```sh
-cd /opt/netscope/deploy
-docker compose build mitmproxy
-docker compose up -d mitmproxy
-docker compose ps
-docker compose logs --tail=100 mitmproxy
+cd /mnt/data/projects/net-scope/
+docker compose -f deploy/docker-compose.yml build mitmproxy
+docker compose -f deploy/docker-compose.yml up -d mitmproxy
+docker compose -f deploy/docker-compose.yml ps
+docker compose -f deploy/docker-compose.yml logs --tail=100 mitmproxy
 ss -lntp | grep ':8080 '
 ```
 
@@ -57,7 +57,7 @@ CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags '-s -w' -o bin
 复制 `host-agent` 到路由器后，先编辑 `openwrt/files/etc/config/netscope-agent`，使 `lan_interface`、`lan_prefixes`、`router_ips` 和 `hook_priority` 与步骤 1 的实际值一致，然后安装：
 
 ```sh
-cd /opt/netscope/host-agent
+cd /mnt/data/projects/net-scope/host-agent/
 sh openwrt/install.sh .
 logread -e netscope-agent
 curl -fsS http://127.0.0.1:9080/health
@@ -133,8 +133,8 @@ https://example.com/
 在路由器观察：
 
 ```sh
-cd /opt/netscope/deploy
-docker compose logs -f --tail=100 mitmproxy
+cd /mnt/data/projects/net-scope/
+docker compose -f deploy/docker-compose.yml logs -f --tail=100 mitmproxy
 nft -a list chain inet netscope prerouting_redirect
 ```
 
@@ -154,8 +154,8 @@ nft list set inet netscope capture_devices_v4
 先开启测试设备抓包，再停止代理：
 
 ```sh
-cd /opt/netscope/deploy
-docker compose stop mitmproxy
+cd /mnt/data/projects/net-scope/
+docker compose -f deploy/docker-compose.yml stop mitmproxy
 sleep 6
 nft list set inet netscope capture_devices_v4
 curl -i http://127.0.0.1:9080/health
@@ -164,7 +164,7 @@ curl -i http://127.0.0.1:9080/health
 集合必须自动清空，测试设备必须恢复正常上网。期望状态仍保存在 `/etc/netscope/desired-state.json`。恢复代理后，Agent 会重新协调：
 
 ```sh
-docker compose start mitmproxy
+docker compose -f deploy/docker-compose.yml start mitmproxy
 sleep 6
 nft list set inet netscope capture_devices_v4
 ```
@@ -193,8 +193,8 @@ uci -q delete firewall.netscope_agent
 uci commit firewall
 nft list set inet netscope capture_devices_v4
 nft delete table inet netscope
-cd /opt/netscope/deploy
-docker compose down
+cd /mnt/data/projects/net-scope/
+docker compose -f deploy/docker-compose.yml down
 ```
 
 停止 Agent 会先清空捕获集合。最后一个删除命令只删除 NetScope 自有表，不得运行 `nft flush ruleset`。保留 Docker volume 可保留 CA 和 Flow；是否删除应单独、明确决定。

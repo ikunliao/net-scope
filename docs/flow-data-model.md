@@ -1,6 +1,6 @@
 # mitm Flow 上报协议
 
-本文描述 mitm 采集层发送给未来 Go Backend 的内部数据结构，不代表当前已经存在 Backend、数据库或查询 API。正式 Backend 开发时应以该结构和 `docs/api/openapi.yaml` 为输入，再确定 ingestion 接口和持久化模型。
+本文描述 mitm 采集层发送给 Go Backend 的内部数据结构。正式契约位于 `docs/api/openapi.yaml` 的 `POST /internal/v1/flows`；当前 Backend 已实现校验、SQLite 幂等接收、Body 文件存储和 Flow 查询/删除 API。
 
 ## Envelope
 
@@ -27,12 +27,14 @@ TLS 握手失败属于连接事件，不伪造成 HTTP Flow。
 
 ## 传输边界
 
-mitm 当前提供可配置的 HTTP POST transport，但默认禁用，因为 Go Backend 尚未实现。Future Backend 应：
+mitm 当前提供可配置的 HTTP POST transport，Backend 接收地址为 `http://127.0.0.1:9000/internal/v1/flows`。该接口只允许回环客户端。Backend 会：
 
 1. 根据 `id + phase` 幂等处理同一 Flow 的阶段更新。
-2. 校验 `schema_version` 和字段大小。
-3. 自行负责数据库、Body 存储、查询 API 和 WebSocket。
-4. 返回 `200`、`202` 或 `204` 表示接收成功。
+2. 接受重复、乱序和缺少 `created` 的事件。
+3. 校验 `schema_version`、UUIDv7、阶段语义、字段和 Body 大小。
+4. 新事件返回 `202`，完全相同的重复事件返回 `200`，冲突事件返回 `409`。
+5. SQLite 保存 Flow 元数据和阶段摘要，Body 内容保存到本地文件系统。
+6. `GET /api/v1/flows`、`GET /api/v1/flows/{id}` 和 `DELETE /api/v1/flows/{id}` 提供查询与删除。某个 Flow 首次成功提交后，`GET /api/v1/ws` 发布一次 `flow.created`；重复阶段不会重复发布。事件包含唯一 `eventId`、UTC `occurredAt` 和与 REST 可合并的 Flow Summary payload。客户端应先建立 WebSocket 并缓冲事件，再获取 REST 权威快照，然后按 Flow ID 合并缓冲增量并用 `eventId` 去重；断线重连后重复该流程。每个客户端使用独立有界队列，慢客户端队列溢出只会断开自身，不会阻塞采集。服务端通过 Ping/Pong 检测连接并在断开时清理订阅。
 
 更换 HTTP 为 Unix Socket 时，只需替换 `mitm/netscope/transport/`，不改变捕获与序列化模块。
 

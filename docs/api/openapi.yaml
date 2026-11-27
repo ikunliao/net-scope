@@ -14,6 +14,10 @@ servers:
   - url: /api/v1
     description: Same-origin API
 tags:
+  - name: Health
+    description: Backend 进程级部署探针
+  - name: Ingestion
+    description: 仅供同机 mitm 采集层使用的内部接口
   - name: Devices
   - name: Flows
   - name: Replay
@@ -21,6 +25,57 @@ tags:
   - name: System
   - name: Realtime
 paths:
+  /healthz:
+    servers:
+      - url: /
+        description: Backend process health endpoint
+    get:
+      tags: [Health]
+      operationId: getProcessHealth
+      summary: 获取 Backend 进程健康状态
+      responses:
+        '200':
+          description: Backend 进程正常运行
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProcessHealth'
+
+  /internal/v1/flows:
+    servers:
+      - url: /
+        description: Host-network loopback endpoint
+    post:
+      tags: [Ingestion]
+      operationId: ingestFlowEvent
+      summary: 接收 mitm Flow 生命周期事件
+      description: |
+        仅接受回环客户端。按照 `id + phase` 幂等接收 mitm schema v1 事件；
+        首次接收返回 202，内容完全相同的重复事件返回 200。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/IngestionFlowEnvelope' }
+      responses:
+        '200':
+          description: 重复事件已幂等确认
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/IngestionResult' }
+        '202':
+          description: 新事件已接受
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/IngestionResult' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '403': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '413': { $ref: '#/components/responses/Error' }
+        '415': { $ref: '#/components/responses/Error' }
+        '422': { $ref: '#/components/responses/ValidationError' }
+        '503': { $ref: '#/components/responses/Error' }
+        default: { $ref: '#/components/responses/Error' }
   /devices:
     get:
       tags: [Devices]
@@ -308,6 +363,124 @@ components:
                 properties:
                   captureState: { $ref: '#/components/schemas/CaptureState' }
   schemas:
+    ProcessHealth:
+      type: object
+      additionalProperties: false
+      required: [status, service, checkedAt]
+      properties:
+        status:
+          type: string
+          const: ok
+        service:
+          type: string
+          const: netscope-backend
+        checkedAt:
+          type: string
+          format: date-time
+
+    IngestionPhase:
+      type: string
+      enum: [created, updated, completed, error]
+    IngestionFlowEnvelope:
+      type: object
+      additionalProperties: false
+      required: [schema_version, phase, id, connection_id, device, client_ip, client_port, server_ip, server_port, request, response, timing, tls, is_websocket, error]
+      properties:
+        schema_version: { type: integer, const: 1 }
+        phase: { $ref: '#/components/schemas/IngestionPhase' }
+        id: { type: string, format: uuid, description: RFC 9562 UUIDv7 }
+        connection_id: { type: string, minLength: 1, maxLength: 256 }
+        device:
+          oneOf:
+            - $ref: '#/components/schemas/IngestionDeviceRef'
+            - type: 'null'
+        client_ip: { $ref: '#/components/schemas/IpAddress' }
+        client_port: { type: integer, minimum: 1, maximum: 65535 }
+        server_ip: { type: string, description: 连接失败时可以为空字符串 }
+        server_port: { type: integer, minimum: 0, maximum: 65535 }
+        request: { $ref: '#/components/schemas/IngestionRequest' }
+        response:
+          oneOf:
+            - $ref: '#/components/schemas/IngestionResponse'
+            - type: 'null'
+        timing: { $ref: '#/components/schemas/IngestionTiming' }
+        tls: { $ref: '#/components/schemas/IngestionTLS' }
+        is_websocket: { type: boolean }
+        error: { type: [string, 'null'], maxLength: 4096 }
+    IngestionDeviceRef:
+      type: object
+      additionalProperties: false
+      required: [mac, ip, name]
+      properties:
+        mac:
+          oneOf:
+            - $ref: '#/components/schemas/MacAddress'
+            - type: 'null'
+        ip: { $ref: '#/components/schemas/IpAddress' }
+        name: { type: string, maxLength: 128 }
+    IngestionRequest:
+      type: object
+      additionalProperties: false
+      required: [method, url, scheme, host, path, http_version, headers, query, cookies, body]
+      properties:
+        method: { type: string, minLength: 1, maxLength: 32 }
+        url: { type: string, format: uri, maxLength: 16384 }
+        scheme: { type: string, enum: [http, https] }
+        host: { type: string, minLength: 1, maxLength: 1024 }
+        path: { type: string, minLength: 1, maxLength: 16384 }
+        http_version: { type: string, minLength: 1, maxLength: 32 }
+        headers: { $ref: '#/components/schemas/HeaderMap' }
+        query: { $ref: '#/components/schemas/HeaderMap' }
+        cookies:
+          type: object
+          additionalProperties: { type: string }
+        body: { $ref: '#/components/schemas/IngestionBody' }
+    IngestionResponse:
+      type: object
+      additionalProperties: false
+      required: [status_code, status_message, http_version, headers, cookies, body]
+      properties:
+        status_code: { type: integer, minimum: 100, maximum: 599 }
+        status_message: { type: string, maxLength: 256 }
+        http_version: { type: string, minLength: 1, maxLength: 32 }
+        headers: { $ref: '#/components/schemas/HeaderMap' }
+        cookies:
+          type: object
+          additionalProperties: { type: string }
+        body: { $ref: '#/components/schemas/IngestionBody' }
+    IngestionBody:
+      type: object
+      additionalProperties: false
+      required: [size, content_type, captured_size, truncated, omitted_for_safety]
+      properties:
+        size: { type: integer, minimum: 0, format: int64 }
+        content_type: { type: string, maxLength: 1024 }
+        captured_size: { type: integer, minimum: 0, format: int64 }
+        truncated: { type: boolean }
+        omitted_for_safety: { type: boolean }
+        content_base64: { type: string, format: byte }
+    IngestionTiming:
+      type: object
+      additionalProperties: false
+      required: [started_at, completed_at, duration_ms]
+      properties:
+        started_at: { type: [string, 'null'], format: date-time }
+        completed_at: { type: [string, 'null'], format: date-time }
+        duration_ms: { type: [integer, 'null'], minimum: 0, format: int64 }
+    IngestionTLS:
+      type: object
+      additionalProperties: false
+      required: [enabled, version]
+      properties:
+        enabled: { type: boolean }
+        version: { type: [string, 'null'], maxLength: 64 }
+    IngestionResult:
+      type: object
+      additionalProperties: false
+      required: [duplicate, current_phase]
+      properties:
+        duplicate: { type: boolean }
+        current_phase: { $ref: '#/components/schemas/IngestionPhase' }
     MacAddress:
       type: string
       pattern: '^[0-9A-F]{2}(:[0-9A-F]{2}){5}$'
@@ -416,20 +589,29 @@ components:
         error: { type: [string, 'null'] }
     FlowSummary:
       type: object
-      required: [id, deviceMac, method, url, host, statusCode, contentType, requestSize, responseSize, durationMs, startedAt]
+      required: [id, deviceMac, deviceIp, clientIp, method, url, host, path, statusCode, contentType, requestSize, responseSize, durationMs, startedAt, completedAt, protocol, phase, error]
       properties:
         id: { type: string, format: uuid }
-        deviceMac: { $ref: '#/components/schemas/MacAddress' }
+        deviceMac:
+          oneOf:
+            - $ref: '#/components/schemas/MacAddress'
+            - type: 'null'
+        deviceIp: { type: string, description: 未识别设备时为空字符串 }
+        clientIp: { $ref: '#/components/schemas/IpAddress' }
         method: { $ref: '#/components/schemas/HttpMethod' }
         url: { type: string, format: uri }
         host: { type: string }
-        statusCode: { type: integer, minimum: 100, maximum: 599 }
-        contentType: { type: string }
+        path: { type: string }
+        statusCode: { type: [integer, 'null'], minimum: 100, maximum: 599 }
+        contentType: { type: [string, 'null'] }
         requestSize: { type: integer, minimum: 0, format: int64 }
-        responseSize: { type: integer, minimum: 0, format: int64 }
-        durationMs: { type: integer, minimum: 0 }
-        startedAt: { type: string, format: date-time }
-        protocol: { type: string, enum: [HTTP/1.0, HTTP/1.1, HTTP/2, HTTP/3] }
+        responseSize: { type: [integer, 'null'], minimum: 0, format: int64 }
+        durationMs: { type: [integer, 'null'], minimum: 0 }
+        startedAt: { type: [string, 'null'], format: date-time }
+        completedAt: { type: [string, 'null'], format: date-time }
+        protocol: { type: string }
+        phase: { $ref: '#/components/schemas/IngestionPhase' }
+        error: { type: [string, 'null'] }
     FlowDetail:
       allOf:
         - $ref: '#/components/schemas/FlowSummary'
@@ -437,7 +619,10 @@ components:
           required: [request, response]
           properties:
             request: { $ref: '#/components/schemas/HttpRequest' }
-            response: { $ref: '#/components/schemas/HttpResponse' }
+            response:
+              oneOf:
+                - $ref: '#/components/schemas/HttpResponse'
+                - type: 'null'
     FlowList:
       type: object
       required: [items, page]
@@ -461,11 +646,11 @@ components:
         body: { $ref: '#/components/schemas/Body' }
     HttpResponse:
       type: object
-      required: [headers, durationMs]
+      required: [headers]
       properties:
         headers: { $ref: '#/components/schemas/HeaderMap' }
         body: { $ref: '#/components/schemas/Body' }
-        durationMs: { type: integer, minimum: 0 }
+        durationMs: { type: [integer, 'null'], minimum: 0 }
     Body:
       type: object
       required: [encoding, truncated, size]
