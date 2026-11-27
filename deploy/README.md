@@ -27,6 +27,8 @@ Backend 固定使用 UID/GID `10001`，以非 root、只读根文件系统、全
 
 `netscope-ca` volume 保持不变。mitmproxy 继续以读写方式使用它生成并持久化 CA；Backend 仅将其只读挂载到 `/run/netscope-ca`。当前证书 API 尚未实现，所以 Backend 不会对外提供任何 CA 文件，更不会提供私钥。
 
+Compose 中的 `mitm-volume-init` 是一次性权限初始化服务。它只调整 `netscope-ca`、`netscope-flows` 和 `netscope-logs` 三个命名卷的所有者与访问模式，不删除、覆盖或重新生成 CA。CA 私钥文件保持仅 mitmproxy 用户可读；只有 `mitmproxy-ca-cert.pem` 和 `mitmproxy-ca-cert.cer` 两个公开证书允许 Backend 读取。mitmproxy 必须等该服务成功结束后才会启动。
+
 mitm transport 已启用，并上报到：
 
 ```text
@@ -53,6 +55,17 @@ sh deploy/verify-stack.sh
 - 容器内 `/healthz` 可以访问。
 
 `verify-stack.sh` 会先执行 Backend 验收，然后检查 Frontend 的 Linux/amd64 架构、非 root 用户、host 网络、只读根文件系统、Nginx 配置、页面入口、同源 REST 代理，以及目标机存在 `curl` 时的 WebSocket `101 Switching Protocols`。
+它还会等待 mitmproxy 健康检查通过，确认 mitmproxy 使用非 root 用户、三个持久化卷可写、公开 CA 可读，并拒绝把处于重启循环中的代理误报为整套服务可用。
+
+如果旧环境中的命名卷曾由 root 创建，更新 Compose 后执行：
+
+```sh
+docker compose -f deploy/docker-compose.yml stop mitmproxy
+docker compose -f deploy/docker-compose.yml up --build mitm-volume-init
+docker compose -f deploy/docker-compose.yml up -d backend mitmproxy frontend
+```
+
+不要使用 `docker compose down -v`，也不要删除 `netscope-ca`。权限初始化不会改变现有 CA 内容，因此客户端已经安装的证书仍然有效。
 
 也可以手工检查：
 

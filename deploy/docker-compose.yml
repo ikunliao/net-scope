@@ -1,4 +1,39 @@
 services:
+  mitm-volume-init:
+    build:
+      context: ../mitm
+    image: netscope/mitmproxy:12.2.1
+    platform: linux/amd64
+    container_name: netscope-mitm-volume-init
+    network_mode: none
+    restart: "no"
+    user: "0:0"
+    read_only: true
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    cap_add:
+      - CHOWN
+      - FOWNER
+      - DAC_OVERRIDE
+    volumes:
+      - netscope-ca:/ca
+      - netscope-flows:/flows
+      - netscope-logs:/logs
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        set -eu
+        chown -R mitmproxy:mitmproxy /ca /flows /logs
+        find /ca -type d -exec chmod 0755 {} \;
+        find /ca -type f -exec chmod 0600 {} \;
+        for public_ca in /ca/mitmproxy-ca-cert.pem /ca/mitmproxy-ca-cert.cer; do
+          if [ -f "$$public_ca" ]; then chmod 0644 "$$public_ca"; fi
+        done
+        find /flows /logs -type d -exec chmod 0700 {} \;
+        find /flows /logs -type f -exec chmod 0600 {} \;
+
   frontend:
     build:
       context: ../frontend
@@ -74,6 +109,9 @@ services:
       options:
         max-size: 10m
         max-file: "3"
+    depends_on:
+      mitm-volume-init:
+        condition: service_completed_successfully
 
   mitmproxy:
     build:
@@ -98,6 +136,11 @@ services:
       NETSCOPE_TRANSPORT_ENABLED: "true"
       NETSCOPE_TRANSPORT_URL: http://127.0.0.1:9000/internal/v1/flows
       NETSCOPE_HOST_AGENT_URL: http://127.0.0.1:9080/devices
+    depends_on:
+      mitm-volume-init:
+        condition: service_completed_successfully
+      backend:
+        condition: service_healthy
     command:
       - --mode
       - transparent
@@ -114,6 +157,12 @@ services:
       - /data/flows/capture.mitm
       - -s
       - /opt/netscope/netscope/addon/main.py
+    healthcheck:
+      test: ["CMD", "python", "-c", "import socket; connection = socket.create_connection(('127.0.0.1', 8080), 2); connection.close()"]
+      interval: 30s
+      timeout: 3s
+      start_period: 10s
+      retries: 3
     logging:
       driver: json-file
       options:
