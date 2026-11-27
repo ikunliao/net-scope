@@ -6,12 +6,22 @@
 cd /mnt/data/projects/net-scope
 uname -m
 docker compose version
-docker compose -f deploy/docker-compose.yml build backend mitmproxy
-docker compose -f deploy/docker-compose.yml up -d backend mitmproxy
+docker compose -f deploy/docker-compose.yml build frontend backend mitmproxy
+docker compose -f deploy/docker-compose.yml up -d frontend backend mitmproxy
 docker compose -f deploy/docker-compose.yml ps
 ```
 
-`uname -m` 预期输出 `x86_64`。Backend 和 mitmproxy 都使用 `network_mode: host`。Backend 监听 `0.0.0.0:9000`，mitmproxy 监听 `0.0.0.0:8080`，Host Agent 仍只监听 `127.0.0.1:9080`。
+`uname -m` 预期输出 `x86_64`。三个容器都使用 `network_mode: host`。Frontend Nginx 在 `0.0.0.0:8088` 提供 Web UI；Backend 只监听 `127.0.0.1:9000`，通过 Frontend 的同源 `/api` 反向代理访问；mitmproxy 监听 `0.0.0.0:8080`；Host Agent 仍只监听 `127.0.0.1:9080`。
+
+浏览器访问：
+
+```text
+http://<OpenWrt-LAN-IP>:8088/
+```
+
+例如路由器 LAN 地址为 `192.168.100.1`，则访问 `http://192.168.100.1:8088/`。Compose 使用 host 网络，因此 `docker compose ps` 的 `PORTS` 列为空是正常现象。无需也不能再写 Docker `ports` 映射。Frontend 将 `/api/v1/*` 转发到回环 Backend，并保留 WebSocket Upgrade；REST 与 WebSocket 都与页面同源，不需要 CORS。
+
+Frontend 使用 Node 多阶段构建，最终镜像仅包含静态文件和非 root Nginx。运行用户为 `101:101`，根文件系统只读，所有 capability 被删除。首次在资源较小的路由器上构建会下载 Node/npm 依赖并可能占用较多内存；也可以在其他 amd64 Linux 主机预先构建镜像后导入。
 
 Backend 固定使用 UID/GID `10001`，以非 root、只读根文件系统、全部 capability 删除和 `no-new-privileges` 模式运行。唯一可写持久化目录是 `/data`，对应 `netscope-backend-data` volume。
 
@@ -29,6 +39,7 @@ http://127.0.0.1:9000/internal/v1/flows
 
 ```sh
 sh deploy/verify-backend.sh
+sh deploy/verify-stack.sh
 ```
 
 脚本检查：
@@ -41,6 +52,8 @@ sh deploy/verify-backend.sh
 - Docker 健康状态为 healthy。
 - 容器内 `/healthz` 可以访问。
 
+`verify-stack.sh` 会先执行 Backend 验收，然后检查 Frontend 的 Linux/amd64 架构、非 root 用户、host 网络、只读根文件系统、Nginx 配置、页面入口、同源 REST 代理，以及目标机存在 `curl` 时的 WebSocket `101 Switching Protocols`。
+
 也可以手工检查：
 
 ```sh
@@ -48,6 +61,9 @@ docker inspect netscope-backend --format '{{.Config.User}} {{.HostConfig.Network
 docker inspect netscope-backend --format '{{range .Mounts}}{{println .Destination "rw=" .RW}}{{end}}'
 wget -qO- http://127.0.0.1:9000/healthz
 docker compose -f deploy/docker-compose.yml logs --tail=100 backend
+docker compose -f deploy/docker-compose.yml logs --tail=100 frontend
+wget -qO- http://127.0.0.1:8088/healthz
+wget -qO- 'http://127.0.0.1:8088/api/v1/flows?limit=1'
 ```
 
 健康响应应包含 `"status":"ok"`。`/healthz` 只表示 Backend 进程及其启动阶段的 SQLite、Body 存储初始化成功，不表示 Host Agent 或 mitmproxy 一定健康。
@@ -67,9 +83,30 @@ docker volume inspect netscope-backend-data
 ```sh
 docker compose -f deploy/docker-compose.yml down
 docker volume rm netscope-backend-data
-docker compose -f deploy/docker-compose.yml up -d backend mitmproxy
+docker compose -f deploy/docker-compose.yml up -d frontend backend mitmproxy
 ```
 
 上述命令会删除 Backend 数据。已有数据时不要执行。
 
 详细透明代理验证步骤见 `mitm/README.md` 和 `docs/poc-transparent-proxy.md`。
+
+## OpenWrt 防火墙与访问边界
+
+Backend 的 `9000` 和 Host Agent 的 `9080` 都只监听回环，不应对 LAN/WAN 单独放行。Web UI 只需要允许可信 LAN 访问 TCP `8088`。不要向 WAN 开放 `8088`，当前项目还没有用户认证和 TLS 终止。mitmproxy 的 `8080` 是透明代理入口，也不应作为普通 Web 端口暴露到 WAN。
+
+如果 OpenWrt/iStoreOS 默认拒绝 LAN 到路由器的 TCP `8088`，请在管理界面创建一条仅限 LAN 区域、目标端口 `8088` 的输入规则。不要创建 WAN 规则。
+
+## 数据位置
+
+Compose 使用 Docker 命名卷，不直接映射到项目目录：
+
+```sh
+docker volume inspect netscope-backend-data netscope-ca netscope-flows netscope-logs
+docker info | grep 'Docker Root Dir'
+```
+
+实际宿主机路径以各卷的 `Mountpoint` 输出为准；常规 Docker 通常位于 `/var/lib/docker/volumes/.../_data`，iStoreOS 可能将 Docker Root Dir 配置到 `/mnt/data`。不要手工修改 CA 私钥卷。Frontend 是只读静态镜像，不需要持久化卷。
+
+## 当前功能边界
+
+正式 Web 容器和同源代理已经具备，但目前真实联调范围主要是设备列表/抓包状态、Flow 列表/详情/删除以及 WebSocket 增量。证书管理、Replay、系统设置与部分 Dashboard 指标仍包含未接入 Backend 的原型内容，不应作为真实验收结果。

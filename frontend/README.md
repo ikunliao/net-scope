@@ -1,6 +1,6 @@
 # NetScope Frontend
 
-LAN Capture 的高保真前端原型。项目使用 React、TypeScript、Vite、Tailwind CSS、Lucide、Recharts 和本地 Mock 数据，不连接真实 OpenWrt、Go API 或 mitmproxy。
+NetScope 的 React + TypeScript Web 管理界面。设备、Flow REST 与 WebSocket 已接入 Go Backend；证书、Replay、系统设置与部分 Dashboard 指标仍保留原型边界。
 
 ## 启动
 
@@ -14,6 +14,18 @@ npm run dev
 ```bash
 npm run build
 ```
+
+## Docker 正式部署
+
+`frontend/Dockerfile` 使用 Node 多阶段构建和非 root Nginx 运行时。Compose 中 Frontend 使用 host 网络监听 `8088`，将同源 `/api`（包括 `/api/v1/ws` WebSocket Upgrade）转发到只监听 `127.0.0.1:9000` 的 Backend。生产构建不需要设置路由器 IP：浏览器始终使用当前页面的 Origin。
+
+```sh
+cd /mnt/data/projects/net-scope
+docker compose -f deploy/docker-compose.yml build frontend
+docker compose -f deploy/docker-compose.yml up -d frontend
+```
+
+访问 `http://<OpenWrt-LAN-IP>:8088/`。完整部署与验收见 `deploy/README.md`。
 
 ## 页面
 
@@ -31,13 +43,12 @@ npm run build
 Problem 响应、Capture 503 中的 `captureState`、204 以及 JSON、文本和二进制响应。
 页面和组件不得直接调用 `fetch`。开发环境可在 `.env.local` 设置 `NETSCOPE_BACKEND_TARGET=http://路由器地址:9000`，由 Vite 同源代理 `/api` 和 WebSocket。
 
-当前 `src/stores/AppContext.tsx` 管理 UI 状态，页面和 Store 统一调用 `src/services`。`src/mock` 只作为服务层的数据源，页面和组件不直接依赖 Mock。接入后端时，只需替换服务函数内部实现：
+当前 `src/stores/AppContext.tsx` 管理 UI 状态，页面和 Store 统一调用 `src/services`。OpenAPI 生成类型位于 `src/types/generated/api.ts`，页面和组件不直接依赖传输 DTO。当前真实接入范围：
 
 - `GET /api/v1/devices`、`POST/DELETE /api/v1/devices/{mac}/capture`
 - `GET /api/v1/flows`、`GET /api/v1/flows/{id}`、`DELETE /api/v1/flows/{id}`、`WS /api/v1/ws`
-- `GET /api/v1/flows/:id`、`POST /api/v1/replay`
-- `GET /api/v1/certificates/ca`、`POST /api/v1/certificates/regenerate`
-- `GET /api/v1/system/metrics`、`GET/PATCH /api/v1/settings`
+
+证书、Replay、系统设置与部分 Dashboard 指标尚未接入真实 Backend，相关页面仍属于原型范围，不应视为成功的后端操作。
 
 Flow 列表使用 Backend 游标分页，详情按需加载，删除使用单条 DELETE 并限制并发。
 WebSocket 由 `src/services/realtime.ts` 独立管理，支持 `eventId` 去重、指数退避重连和未知事件忽略。

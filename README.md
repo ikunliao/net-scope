@@ -16,7 +16,7 @@ netscope/
 
 Go Backend 已实现基础服务、Host Agent Client、Flow Ingestion、SQLite 与 Body 持久化、Flow REST API 和 WebSocket。`docs/api/openapi.yaml` 是唯一 API 契约，Frontend 类型由该规范生成。
 
-Compose 已包含 Backend 与 mitmproxy，使用 host 网络连接仅监听回环地址的 Host Agent。部署和 Docker 验收步骤见 `deploy/README.md`。
+Compose 已包含 Frontend、Backend 与 mitmproxy。Frontend 在 `8088` 提供同源 Web UI 和 `/api` 反向代理，Backend 与 Host Agent 均保持回环访问边界。部署和 Docker 验收步骤见 `deploy/README.md`。
 
 ## 启动前端
 
@@ -26,6 +26,12 @@ npm install
 npm run dev
 ```
 
-前端内部依赖方向为：`pages/components -> stores/hooks -> services -> mock 或真实 API`。详细说明见 `docs/architecture.md`。
+OpenWrt/iStoreOS 正式部署后访问：
+
+```text
+http://<OpenWrt-LAN-IP>:8088/
+```
+
+前端内部依赖方向为：`pages/components -> stores/hooks -> services -> OpenAPI DTO`。详细说明见 `docs/architecture.md`。
 
 mitm 构建、配置和测试见 `mitm/README.md`。

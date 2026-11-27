@@ -62,7 +62,7 @@ func TestFrontendDockerPackagingContract(t *testing.T) {
 	if !slices.Contains(frontend.SecurityOpt, "no-new-privileges:true") || !slices.Contains(frontend.CapDrop, "ALL") {
 		t.Errorf("frontend runtime hardening is incomplete: security_opt=%v cap_drop=%v", frontend.SecurityOpt, frontend.CapDrop)
 	}
-	if got := strings.Join(frontend.Healthcheck.Test, " " ); !strings.Contains(got, "http://127.0.0.1:8088/healthz") {
+	if got := strings.Join(frontend.Healthcheck.Test, " "); !strings.Contains(got, "http://127.0.0.1:8088/healthz") {
 		t.Errorf("frontend healthcheck = %v, want port 8088 /healthz", frontend.Healthcheck.Test)
 	}
 
