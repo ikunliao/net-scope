@@ -1,4 +1,39 @@
 services:
+  frontend:
+    build:
+      context: ../frontend
+      args:
+        VITE_NETSCOPE_API_BASE_URL: /api/v1
+    image: netscope/frontend:0.1.0
+    platform: linux/amd64
+    container_name: netscope-frontend
+    network_mode: host
+    restart: unless-stopped
+    user: "101:101"
+    read_only: true
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    tmpfs:
+      - /tmp:size=16m,noexec,nosuid,nodev
+      - /var/cache/nginx:size=16m,noexec,nosuid,nodev,uid=101,gid=101
+    depends_on:
+      backend:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8088/healthz"]
+      interval: 30s
+      timeout: 3s
+      start_period: 10s
+      retries: 3
+    stop_grace_period: 10s
+    logging:
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: "3"
+
   backend:
     build:
       context: ../backend
@@ -22,7 +57,7 @@ services:
       - netscope-backend-data:/data
       - netscope-ca:/run/netscope-ca:ro
     environment:
-      NETSCOPE_SERVER_ADDRESS: 0.0.0.0:9000
+      NETSCOPE_SERVER_ADDRESS: 127.0.0.1:9000
       NETSCOPE_AGENT_BASE_URL: http://127.0.0.1:9080
       NETSCOPE_DATABASE_PATH: /data/netscope.db
       NETSCOPE_BODY_PATH: /data/bodies

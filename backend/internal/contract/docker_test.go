@@ -32,6 +32,66 @@ type composeHealthcheck struct {
 	Test []string `yaml:"test"`
 }
 
+func TestFrontendDockerPackagingContract(t *testing.T) {
+	root := repositoryRoot(t)
+	data, err := os.ReadFile(filepath.Join(root, "deploy", "docker-compose.yml"))
+	if err != nil {
+		t.Fatalf("read Compose file: %v", err)
+	}
+	var document composeDocument
+	if err := yaml.Unmarshal(data, &document); err != nil {
+		t.Fatalf("parse Compose file: %v", err)
+	}
+
+	frontend, exists := document.Services["frontend"]
+	if !exists {
+		t.Fatal("Compose must define the frontend service")
+	}
+	if frontend.Platform != "linux/amd64" {
+		t.Errorf("frontend platform = %q, want linux/amd64", frontend.Platform)
+	}
+	if frontend.NetworkMode != "host" {
+		t.Errorf("frontend network_mode = %q, want host", frontend.NetworkMode)
+	}
+	if frontend.User == "" || frontend.User == "0" || frontend.User == "0:0" || strings.Contains(strings.ToLower(frontend.User), "root") {
+		t.Errorf("frontend must use an explicit non-root user, got %q", frontend.User)
+	}
+	if !frontend.ReadOnly {
+		t.Error("frontend root filesystem must be read-only")
+	}
+	if !slices.Contains(frontend.SecurityOpt, "no-new-privileges:true") || !slices.Contains(frontend.CapDrop, "ALL") {
+		t.Errorf("frontend runtime hardening is incomplete: security_opt=%v cap_drop=%v", frontend.SecurityOpt, frontend.CapDrop)
+	}
+	if got := strings.Join(frontend.Healthcheck.Test, " " ); !strings.Contains(got, "http://127.0.0.1:8088/healthz") {
+		t.Errorf("frontend healthcheck = %v, want port 8088 /healthz", frontend.Healthcheck.Test)
+	}
+
+	backend := document.Services["backend"]
+	if backend.Environment["NETSCOPE_SERVER_ADDRESS"] != "127.0.0.1:9000" {
+		t.Errorf("backend must be loopback-only behind the frontend proxy, got %q", backend.Environment["NETSCOPE_SERVER_ADDRESS"])
+	}
+
+	dockerfile, err := os.ReadFile(filepath.Join(root, "frontend", "Dockerfile"))
+	if err != nil {
+		t.Fatalf("read Frontend Dockerfile: %v", err)
+	}
+	for _, required := range []string{"npm ci", "npm run build", "nginxinc/nginx-unprivileged", "USER 101:101", "EXPOSE 8088"} {
+		if !strings.Contains(string(dockerfile), required) {
+			t.Errorf("Frontend Dockerfile is missing %q", required)
+		}
+	}
+
+	nginxConfig, err := os.ReadFile(filepath.Join(root, "frontend", "nginx.conf"))
+	if err != nil {
+		t.Fatalf("read Frontend nginx.conf: %v", err)
+	}
+	for _, required := range []string{"listen 8088", "proxy_pass http://127.0.0.1:9000", "proxy_set_header Upgrade $http_upgrade", "proxy_set_header Host $http_host", "try_files $uri $uri/ /index.html"} {
+		if !strings.Contains(string(nginxConfig), required) {
+			t.Errorf("Frontend nginx.conf is missing %q", required)
+		}
+	}
+}
+
 func TestBackendDockerPackagingContract(t *testing.T) {
 	root := repositoryRoot(t)
 	data, err := os.ReadFile(filepath.Join(root, "deploy", "docker-compose.yml"))
