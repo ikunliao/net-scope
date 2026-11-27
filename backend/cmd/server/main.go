@@ -12,6 +12,7 @@ import (
 
 	"github.com/ikunliao/net-scope/backend/internal/agent"
 	"github.com/ikunliao/net-scope/backend/internal/api/handler"
+	"github.com/ikunliao/net-scope/backend/internal/certificate"
 	"github.com/ikunliao/net-scope/backend/internal/config"
 	"github.com/ikunliao/net-scope/backend/internal/ingestion"
 	"github.com/ikunliao/net-scope/backend/internal/logging"
@@ -51,6 +52,8 @@ func run() error {
 	}
 	deviceService := service.NewDeviceService(agentClient)
 	deviceHandler := handler.NewDeviceHandler(deviceService, websocketHub)
+	certificateService := certificate.NewService(cfg.Certificate.PublicCAPath)
+	certificateHandler := handler.NewCertificateHandler(certificateService)
 	bodyStore, err := body.New(cfg.Storage.BodyPath)
 	if err != nil {
 		return fmt.Errorf("configure Body storage: %w", err)
@@ -66,7 +69,7 @@ func run() error {
 	ingestionService := ingestion.NewService(cfg.Ingestion.MaxBodyBytes, flowRepository)
 	ingestionHandler := handler.NewIngestionHandler(ingestionService, cfg.Ingestion.MaxRequestBytes)
 	flowHandler := handler.NewFlowHandler(flowRepository)
-	router := server.NewRouter(logger, deviceHandler, ingestionHandler, flowHandler, websocketHandler)
+	router := server.NewRouter(logger, deviceHandler, ingestionHandler, flowHandler, websocketHandler, certificateHandler)
 	httpServer := server.NewHTTPServer(cfg.Server, router)
 	listener, err := net.Listen("tcp", cfg.Server.Address)
 	if err != nil {

@@ -9,6 +9,9 @@ agent:
   base_url: http://127.0.0.1:9080
   timeout: 30s
 
+certificate:
+  public_ca_path: /run/netscope-ca/mitmproxy-ca-cert.pem
+
 ingestion:
   max_request_bytes: 6291456
   max_body_bytes: 2097152

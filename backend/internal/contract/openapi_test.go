@@ -46,6 +46,8 @@ var implementedRoutes = []struct{ method, path, operationID string }{
 	{"get", "/flows", "listFlows"},
 	{"get", "/flows/{id}", "getFlow"},
 	{"delete", "/flows/{id}", "deleteFlow"},
+	{"get", "/certificates", "listCertificates"},
+	{"get", "/certificates/ca", "downloadCaCertificate"},
 	{"get", "/ws", "connectRealtimeEvents"},
 }
 
@@ -200,8 +202,6 @@ func TestUnimplementedOperationsCannotReportSuccess(t *testing.T) {
 	tests := []struct{ method, path string }{
 		{http.MethodPost, "/api/v1/flows/019b2ce1-0000-7000-8000-000000000001/replay"},
 		{http.MethodPost, "/api/v1/replay"},
-		{http.MethodGet, "/api/v1/certificates"},
-		{http.MethodGet, "/api/v1/certificates/ca"},
 		{http.MethodGet, "/api/v1/system/stats"},
 	}
 	for _, test := range tests {
@@ -224,7 +224,7 @@ func TestGoBoundaryJSONFieldsExistInOpenAPI(t *testing.T) {
 	for _, response := range spec.Components.Responses {
 		collectProperties(response, properties)
 	}
-	files := []string{"backend/internal/api/dto/device.go", "backend/internal/api/response/problem.go", "backend/internal/flow/model.go", "backend/internal/ingestion/model.go", "backend/internal/websocket/event.go"}
+	files := []string{"backend/internal/api/dto/device.go", "backend/internal/api/dto/certificate.go", "backend/internal/api/response/problem.go", "backend/internal/flow/model.go", "backend/internal/ingestion/model.go", "backend/internal/websocket/event.go"}
 	for _, relative := range files {
 		parsed, err := parser.ParseFile(token.NewFileSet(), filepath.Join(root, filepath.FromSlash(relative)), nil, 0)
 		if err != nil {

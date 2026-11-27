@@ -24,6 +24,9 @@ func TestLoadDefaults(t *testing.T) {
 	if cfg.Agent.BaseURL != "http://127.0.0.1:9080" || cfg.Agent.Timeout != 30*time.Second {
 		t.Fatalf("Agent = %#v", cfg.Agent)
 	}
+	if cfg.Certificate.PublicCAPath != "/run/netscope-ca/mitmproxy-ca-cert.pem" {
+		t.Fatalf("Certificate = %#v", cfg.Certificate)
+	}
 	if cfg.Ingestion.MaxRequestBytes != 6*1024*1024 || cfg.Ingestion.MaxBodyBytes != 2*1024*1024 {
 		t.Fatalf("Ingestion = %#v", cfg.Ingestion)
 	}
@@ -45,6 +48,7 @@ log:
 	t.Setenv("NETSCOPE_LOG_LEVEL", "debug")
 	t.Setenv("NETSCOPE_AGENT_BASE_URL", "http://127.0.0.1:9081")
 	t.Setenv("NETSCOPE_AGENT_TIMEOUT", "3s")
+	t.Setenv("NETSCOPE_PUBLIC_CA_PATH", "./test-ca.pem")
 	t.Setenv("NETSCOPE_INGESTION_MAX_REQUEST_BYTES", "12000")
 	t.Setenv("NETSCOPE_INGESTION_MAX_BODY_BYTES", "4000")
 	t.Setenv("NETSCOPE_DATABASE_PATH", "./custom/netscope.db")
@@ -65,6 +69,9 @@ log:
 	}
 	if cfg.Agent.BaseURL != "http://127.0.0.1:9081" || cfg.Agent.Timeout != 3*time.Second {
 		t.Fatalf("Agent = %#v", cfg.Agent)
+	}
+	if cfg.Certificate.PublicCAPath != "./test-ca.pem" {
+		t.Fatalf("Certificate = %#v", cfg.Certificate)
 	}
 	if cfg.Ingestion.MaxRequestBytes != 12000 || cfg.Ingestion.MaxBodyBytes != 4000 {
 		t.Fatalf("Ingestion = %#v", cfg.Ingestion)
@@ -98,6 +105,7 @@ func TestValidateRejectsInvalidConfiguration(t *testing.T) {
 		{"log level", func(cfg *Config) { cfg.Log.Level = "verbose" }},
 		{"agent URL", func(cfg *Config) { cfg.Agent.BaseURL = "unix:///tmp/agent.sock" }},
 		{"agent timeout", func(cfg *Config) { cfg.Agent.Timeout = 0 }},
+		{"public CA path", func(cfg *Config) { cfg.Certificate.PublicCAPath = "" }},
 		{"ingestion body", func(cfg *Config) { cfg.Ingestion.MaxBodyBytes = 0 }},
 		{"ingestion request", func(cfg *Config) { cfg.Ingestion.MaxRequestBytes = cfg.Ingestion.MaxBodyBytes*3 - 1 }},
 		{"storage database", func(cfg *Config) { cfg.Storage.DatabasePath = "" }},

@@ -13,7 +13,7 @@ import (
 	appmiddleware "github.com/ikunliao/net-scope/backend/internal/middleware"
 )
 
-func NewRouter(logger *slog.Logger, deviceHandler *handler.DeviceHandler, ingestionHandler *handler.IngestionHandler, flowHandler *handler.FlowHandler, websocketHandler http.Handler) http.Handler {
+func NewRouter(logger *slog.Logger, deviceHandler *handler.DeviceHandler, ingestionHandler *handler.IngestionHandler, flowHandler *handler.FlowHandler, websocketHandler http.Handler, certificateHandlers ...*handler.CertificateHandler) http.Handler {
 	router := chi.NewRouter()
 	router.Use(appmiddleware.RequestID)
 	router.Use(appmiddleware.AccessLog(logger))
@@ -30,6 +30,9 @@ func NewRouter(logger *slog.Logger, deviceHandler *handler.DeviceHandler, ingest
 	}
 	if websocketHandler != nil {
 		router.Method(http.MethodGet, "/api/v1/ws", websocketHandler)
+	}
+	if len(certificateHandlers) > 0 && certificateHandlers[0] != nil {
+		router.Mount("/api/v1/certificates", certificateHandlers[0].Routes())
 	}
 
 	router.NotFound(func(writer http.ResponseWriter, request *http.Request) {

@@ -59,6 +59,7 @@ services:
     environment:
       NETSCOPE_SERVER_ADDRESS: 127.0.0.1:9000
       NETSCOPE_AGENT_BASE_URL: http://127.0.0.1:9080
+      NETSCOPE_PUBLIC_CA_PATH: /run/netscope-ca/mitmproxy-ca-cert.pem
       NETSCOPE_DATABASE_PATH: /data/netscope.db
       NETSCOPE_BODY_PATH: /data/bodies
     healthcheck:

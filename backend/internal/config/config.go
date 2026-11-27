@@ -25,6 +25,7 @@ const (
 type Config struct {
 	Server    ServerConfig    `yaml:"server"`
 	Agent     AgentConfig     `yaml:"agent"`
+	Certificate CertificateConfig `yaml:"certificate"`
 	Ingestion IngestionConfig `yaml:"ingestion"`
 	Realtime  RealtimeConfig  `yaml:"realtime"`
 	Storage   StorageConfig   `yaml:"storage"`
@@ -46,6 +47,10 @@ type LogConfig struct {
 type AgentConfig struct {
 	BaseURL string        `yaml:"base_url"`
 	Timeout time.Duration `yaml:"timeout"`
+}
+
+type CertificateConfig struct {
+	PublicCAPath string `yaml:"public_ca_path"`
 }
 
 type IngestionConfig struct {
@@ -76,6 +81,7 @@ func Defaults() Config {
 			BaseURL: "http://127.0.0.1:9080",
 			Timeout: 30 * time.Second,
 		},
+		Certificate: CertificateConfig{PublicCAPath: "/run/netscope-ca/mitmproxy-ca-cert.pem"},
 		Ingestion: IngestionConfig{
 			MaxRequestBytes: 6 * 1024 * 1024,
 			MaxBodyBytes:    2 * 1024 * 1024,
@@ -139,6 +145,9 @@ func applyEnvironment(cfg *Config, lookup environmentLookup) error {
 	}
 	if value, ok := lookup("NETSCOPE_AGENT_BASE_URL"); ok {
 		cfg.Agent.BaseURL = value
+	}
+	if value, ok := lookup("NETSCOPE_PUBLIC_CA_PATH"); ok {
+		cfg.Certificate.PublicCAPath = value
 	}
 	if value, ok := lookup("NETSCOPE_DATABASE_PATH"); ok {
 		cfg.Storage.DatabasePath = value
@@ -233,6 +242,9 @@ func (cfg Config) Validate() error {
 	}
 	if cfg.Agent.Timeout <= 0 {
 		return errors.New("agent.timeout must be greater than zero")
+	}
+	if strings.TrimSpace(cfg.Certificate.PublicCAPath) == "" {
+		return errors.New("certificate.public_ca_path is required")
 	}
 	if cfg.Ingestion.MaxBodyBytes <= 0 {
 		return errors.New("ingestion.max_body_bytes must be greater than zero")
