@@ -17,6 +17,10 @@ services:
       - netscope-ca:/home/mitmproxy/.mitmproxy
       - netscope-flows:/data/flows
       - netscope-logs:/data/logs
+    environment:
+      NETSCOPE_CONFIG_FILE: /opt/netscope/config/config.example.yaml
+      NETSCOPE_TRANSPORT_ENABLED: "false"
+      NETSCOPE_HOST_AGENT_URL: http://127.0.0.1:9080/devices
     command:
       - --mode
       - transparent
@@ -24,14 +28,15 @@ services:
       - 0.0.0.0
       - --listen-port
       - "8080"
+      - --showhost
       - --set
       - confdir=/home/mitmproxy/.mitmproxy
       - --set
-      - save_stream_file=/data/flows/flows.mitm
-      - --set
-      - showhost=true
-      - --set
       - termlog_verbosity=info
+      - -w
+      - /data/flows/capture.mitm
+      - -s
+      - /opt/netscope/netscope/addon/main.py
     logging:
       driver: json-file
       options:
