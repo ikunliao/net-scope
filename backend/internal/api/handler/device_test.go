@@ -118,6 +118,65 @@ func TestInvalidMACRejectedBeforeService(t *testing.T) {
 	}
 }
 
+func TestCaptureMACDecodesEscapedPathParameter(t *testing.T) {
+	request := httptest.NewRequest(http.MethodPost, "/", nil)
+	routeContext := chi.NewRouteContext()
+	routeContext.URLParams.Add("mac", "76%3AE8%3AE2%3AD3%3A62%3A9B")
+	request = request.WithContext(context.WithValue(request.Context(), chi.RouteCtxKey, routeContext))
+
+	mac, err := captureMAC(request)
+	if err != nil {
+		t.Fatalf("captureMAC() error = %v", err)
+	}
+	if mac != "76:E8:E2:D3:62:9B" {
+		t.Fatalf("mac = %q", mac)
+	}
+}
+
+func TestCaptureAcceptsURLPathEncodedMAC(t *testing.T) {
+	state := dto.CaptureState{
+		MAC:                 "76:E8:E2:D3:62:9B",
+		IP:                  "192.168.1.244",
+		Enabled:             true,
+		Status:              "active",
+		FirewallRuleApplied: true,
+		ProxyReady:          true,
+		UpdatedAt:           time.Now().UTC(),
+	}
+	service := &fakeDeviceService{state: state}
+	recorder := httptest.NewRecorder()
+	request := httptest.NewRequest(http.MethodPost, "/api/v1/devices/76%3AE8%3AE2%3AD3%3A62%3A9B/capture", nil)
+	testRouter(service).ServeHTTP(recorder, request)
+
+	if recorder.Code != http.StatusOK {
+		t.Fatalf("status = %d, body = %s", recorder.Code, recorder.Body.String())
+	}
+	if service.mac != "76:E8:E2:D3:62:9B" {
+		t.Fatalf("mac = %q", service.mac)
+	}
+}
+
+func TestDisableAcceptsURLPathEncodedMAC(t *testing.T) {
+	state := dto.CaptureState{
+		MAC:       "76:E8:E2:D3:62:9B",
+		IP:        "192.168.1.244",
+		Status:    "inactive",
+		ProxyReady: true,
+		UpdatedAt: time.Now().UTC(),
+	}
+	service := &fakeDeviceService{state: state}
+	recorder := httptest.NewRecorder()
+	request := httptest.NewRequest(http.MethodDelete, "/api/v1/devices/76%3AE8%3AE2%3AD3%3A62%3A9B/capture", nil)
+	testRouter(service).ServeHTTP(recorder, request)
+
+	if recorder.Code != http.StatusOK {
+		t.Fatalf("status = %d, body = %s", recorder.Code, recorder.Body.String())
+	}
+	if service.mac != "76:E8:E2:D3:62:9B" {
+		t.Fatalf("mac = %q", service.mac)
+	}
+}
+
 func TestAgentUnavailableReturns503(t *testing.T) {
 	service := &fakeDeviceService{err: errors.New("connection refused")}
 	recorder := httptest.NewRecorder()

@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"regexp"
 	"strconv"
 	"strings"
@@ -87,12 +88,12 @@ func (handler *DeviceHandler) list(writer http.ResponseWriter, request *http.Req
 }
 
 func (handler *DeviceHandler) enableCapture(writer http.ResponseWriter, request *http.Request) {
-	ctx, cancel, ok := handler.captureContext(writer, request)
+	ctx, cancel, mac, ok := handler.captureContext(writer, request)
 	if !ok {
 		return
 	}
 	defer cancel()
-	state, err := handler.devices.EnableCapture(ctx, strings.ToUpper(chi.URLParam(request, "mac")))
+	state, err := handler.devices.EnableCapture(ctx, mac)
 	if handler.publisher != nil && state.MAC != "" {
 		handler.publisher.Publish("capture.state_changed", state)
 	}
@@ -100,9 +101,9 @@ func (handler *DeviceHandler) enableCapture(writer http.ResponseWriter, request 
 }
 
 func (handler *DeviceHandler) disableCapture(writer http.ResponseWriter, request *http.Request) {
-	mac := strings.ToUpper(chi.URLParam(request, "mac"))
-	if !macPattern.MatchString(mac) {
-		handler.writeProblem(writer, request, http.StatusBadRequest, "Invalid MAC address", "mac must use the AA:BB:CC:11:22:33 format", nil)
+	mac, err := captureMAC(request)
+	if err != nil {
+		handler.writeProblem(writer, request, http.StatusBadRequest, "Invalid MAC address", err.Error(), nil)
 		return
 	}
 	state, err := handler.devices.DisableCapture(request.Context(), mac)
@@ -112,11 +113,11 @@ func (handler *DeviceHandler) disableCapture(writer http.ResponseWriter, request
 	handler.capture(writer, request, state, err)
 }
 
-func (handler *DeviceHandler) captureContext(writer http.ResponseWriter, request *http.Request) (context.Context, context.CancelFunc, bool) {
-	mac := strings.ToUpper(chi.URLParam(request, "mac"))
-	if !macPattern.MatchString(mac) {
-		handler.writeProblem(writer, request, http.StatusBadRequest, "Invalid MAC address", "mac must use the AA:BB:CC:11:22:33 format", nil)
-		return nil, func() {}, false
+func (handler *DeviceHandler) captureContext(writer http.ResponseWriter, request *http.Request) (context.Context, context.CancelFunc, string, bool) {
+	mac, err := captureMAC(request)
+	if err != nil {
+		handler.writeProblem(writer, request, http.StatusBadRequest, "Invalid MAC address", err.Error(), nil)
+		return nil, func() {}, "", false
 	}
 	var body struct {
 		PolicyID      string `json:"policyId"`
@@ -127,27 +128,39 @@ func (handler *DeviceHandler) captureContext(writer http.ResponseWriter, request
 		decoder.DisallowUnknownFields()
 		if err := decoder.Decode(&body); err != nil {
 			handler.writeProblem(writer, request, http.StatusBadRequest, "Invalid request body", err.Error(), nil)
-			return nil, func() {}, false
+			return nil, func() {}, "", false
 		}
 		if err := decoder.Decode(&struct{}{}); !errors.Is(err, io.EOF) {
 			handler.writeProblem(writer, request, http.StatusBadRequest, "Invalid request body", "request body must contain one JSON object", nil)
-			return nil, func() {}, false
+			return nil, func() {}, "", false
 		}
 	}
 	if body.PolicyID != "" {
 		handler.writeProblem(writer, request, http.StatusConflict, "Capture policy is not supported", "Host Agent does not yet support policy selection", nil)
-		return nil, func() {}, false
+		return nil, func() {}, "", false
 	}
 	if body.WaitTimeoutMS == 0 {
 		ctx, cancel := context.WithTimeout(request.Context(), 10*time.Second)
-		return ctx, cancel, true
+		return ctx, cancel, mac, true
 	}
 	if body.WaitTimeoutMS < 1000 || body.WaitTimeoutMS > 30000 {
 		handler.writeProblem(writer, request, http.StatusBadRequest, "Invalid wait timeout", "waitTimeoutMs must be between 1000 and 30000", nil)
-		return nil, func() {}, false
+		return nil, func() {}, "", false
 	}
 	ctx, cancel := context.WithTimeout(request.Context(), time.Duration(body.WaitTimeoutMS)*time.Millisecond)
-	return ctx, cancel, true
+	return ctx, cancel, mac, true
+}
+
+func captureMAC(request *http.Request) (string, error) {
+	mac, err := url.PathUnescape(chi.URLParam(request, "mac"))
+	if err != nil {
+		return "", errors.New("mac path parameter is not valid URL encoding")
+	}
+	mac = strings.ToUpper(mac)
+	if !macPattern.MatchString(mac) {
+		return "", errors.New("mac must use the AA:BB:CC:11:22:33 format")
+	}
+	return mac, nil
 }
 
 func (handler *DeviceHandler) capture(writer http.ResponseWriter, request *http.Request, state dto.CaptureState, err error) {

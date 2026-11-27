@@ -29,7 +29,7 @@ func TestAgent503StateSurvivesPublicAPIBoundary(t *testing.T) {
 	}
 	deviceHandler := handler.NewDeviceHandler(service.NewDeviceService(agentClient))
 	recorder := httptest.NewRecorder()
-	request := httptest.NewRequest(http.MethodPost, "/api/v1/devices/AA:BB:CC:11:22:33/capture", nil)
+	request := httptest.NewRequest(http.MethodPost, "/api/v1/devices/AA%3ABB%3ACC%3A11%3A22%3A33/capture", nil)
 	NewRouter(discardLogger(), deviceHandler, nil, nil, nil).ServeHTTP(recorder, request)
 
 	if recorder.Code != http.StatusServiceUnavailable {
