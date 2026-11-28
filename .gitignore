@@ -5,3 +5,8 @@ frontend/.vite/
 *.local
 host-agent/bin/
 backend/data/
+
+# Python
+__pycache__/
+*.py[cod]
+*.pyo

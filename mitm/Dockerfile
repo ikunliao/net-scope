@@ -8,5 +8,6 @@ COPY config /opt/netscope/config
 ENV PYTHONPATH=/opt/netscope
 ENV NETSCOPE_CONFIG_FILE=/opt/netscope/config/config.example.yaml
 WORKDIR /data
+USER mitmproxy
 ENTRYPOINT ["mitmdump"]
 CMD ["--mode", "transparent", "--listen-host", "0.0.0.0", "--listen-port", "8080", "--showhost", "--set", "confdir=/home/mitmproxy/.mitmproxy", "--set", "termlog_verbosity=info", "-w", "/data/flows/capture.mitm", "-s", "/opt/netscope/netscope/addon/main.py"]
