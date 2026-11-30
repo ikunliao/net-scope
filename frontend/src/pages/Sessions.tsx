@@ -10,7 +10,7 @@ const formatBytes = (value: number) => value > 1024 ? `${(value / 1024).toFixed(
 const methodClass: Record<HttpMethod, string> = { GET: 'method-get', HEAD: 'method-get', POST: 'method-post', PUT: 'method-put', DELETE: 'method-delete', PATCH: 'method-patch', OPTIONS: 'method-options' }
 
 export function Sessions({ historyMode = false }: { historyMode?: boolean }) {
-  const { flows, devices, live, setLive, capturing, removeFlows, refreshFlows, appendFlows, snapshotRevision, realtimeState, notify } = useApp()
+  const { flows, devices, live, setLive, capturing, removeFlows, refreshFlows, appendFlows, snapshotRevision, realtimeState, notify, clearLocalFlows } = useApp()
   const [search, setSearch] = useState('')
   const [method, setMethod] = useState('ALL')
   const [status, setStatus] = useState('ALL')
@@ -37,7 +37,7 @@ export function Sessions({ historyMode = false }: { historyMode?: boolean }) {
   return <div className="sessions-page">
     <PageTitle title={historyMode ? '请求历史' : '实时会话'} description={historyMode ? '浏览已持久化的网络请求记录' : '检查局域网设备的 HTTP / HTTPS 流量'} actions={<><Badge tone={capturing ? 'success' : 'neutral'}><span className={`signal ${capturing ? 'online' : ''}`} />{capturing ? '设备抓包中' : '无活跃抓包'}</Badge><span className="capture-time">REST 快照</span></>} />
     <div className="session-toolbar panel">
-      <div className="toolbar-group"><Button variant={capturing ? 'danger' : 'primary'} disabled title="请在设备列表中控制单台设备的抓包状态">{capturing ? <><CircleStop size={16} />设备抓包中</> : <><Play size={16} />开始抓包</>}</Button><Button onClick={() => setLive(!live)}>{live ? <Pause size={16} /> : <Play size={16} />}{live ? '暂停更新' : '恢复更新'}</Button><Button disabled title="Backend 未提供清空全部 Flow 接口"><Trash2 size={16} />清空</Button></div>
+      <div className="toolbar-group"><Button variant={capturing ? 'danger' : 'primary'} disabled title="请在设备列表中控制单台设备的抓包状态">{capturing ? <><CircleStop size={16} />设备抓包中</> : <><Play size={16} />开始抓包</>}</Button><Button onClick={() => setLive(!live)}>{live ? <Pause size={16} /> : <Play size={16} />}{live ? '暂停更新' : '恢复更新'}</Button><Button disabled={historyMode} onClick={() => { if (!historyMode) clearLocalFlows() }}><Trash2 size={16} />清空</Button></div>
       <div className="search-field grow"><Search size={16} /><input value={search} onChange={event => setSearch(event.target.value)} placeholder="搜索 Host…" />{search && <button onClick={() => setSearch('')}><X size={14} /></button>}</div>
       <Button><Filter size={16} />高级过滤</Button><Button onClick={exportHar}><Download size={16} />导出 HAR</Button>
     </div>

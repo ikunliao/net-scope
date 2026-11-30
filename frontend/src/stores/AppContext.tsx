@@ -16,6 +16,7 @@ interface AppState {
   renameDevice: (id: string, name: string) => Promise<void>
   flows: Flow[]
   clearFlows: () => Promise<void>
+  clearLocalFlows: () => void
   removeFlows: (ids: string[]) => Promise<void>
   refreshFlows: (query: FlowQuery, signal?: AbortSignal) => Promise<FlowPage<Flow>>
   appendFlows: (items: Flow[]) => void
@@ -192,6 +193,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     },
     flows,
     clearFlows: async () => { try { const result = await trafficService.clearFlows(); setFlows([]); notify(result.message) } catch (error) { notify(error instanceof Error ? error.message : '清空会话失败') } },
+    clearLocalFlows: () => { setFlows([]); notify('实时会话已清空') },
     removeFlows: async ids => { try { const result = await trafficService.deleteFlows(ids); setFlows(items => items.filter(item => !ids.includes(item.id))); notify(result.message) } catch (error) { notify(error instanceof Error ? error.message : '删除会话失败') } },
     refreshFlows, appendFlows, snapshotRevision,
     live, setLive: setLiveMode, capturing: devices.some(device => device.captureStatus === 'active'),

@@ -60,6 +60,9 @@ class DeviceResolver:
             for item in items:
                 if not isinstance(item, dict) or not item.get("ip"):
                     continue
+                capture = item.get("capture") or {}
+                if capture.get("status") != "active":
+                    continue
                 devices[str(item["ip"])] = {
                     "mac": item.get("mac"),
                     "ip": str(item["ip"]),
