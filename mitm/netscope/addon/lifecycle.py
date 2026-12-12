@@ -58,10 +58,14 @@ class FlowLifecycle:
 
     def _emit(self, flow: Any, phase: str) -> None:
         try:
-            context = self.contexts.get_or_create(flow.id)
             client = getattr(flow.client_conn, "peername", None)
             client_ip = str(client[0]) if client else ""
             device = self.devices.resolve(client_ip)
+            if device is None:
+                if phase in ("completed", "error"):
+                    self.contexts.pop(flow.id)
+                return
+            context = self.contexts.get_or_create(flow.id)
             document = serialize_flow(
                 flow,
                 context.flow_id,

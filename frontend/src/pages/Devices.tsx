@@ -227,7 +227,7 @@ export function Devices({ policyMode = false }: { policyMode?: boolean }) {
               {/* IP */}
               <div className="dl-cell dl-meta dl-ip">
                 <span>IP 地址</span>
-                <b className="mono">{device.ip}</b>
+                <b className="mono" title={device.ip}>{device.ip}</b>
               </div>
 
               {/* MAC */}
